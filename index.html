@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta name="robots" content="noindex, nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brújula prueba</title>
+<meta name="description" content="Estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.">
+<meta name="theme-color" content="#0B1322">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Brújula">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#view">Ir al contenido</a>
+<header class="top">
+  <a class="brand" href="#inicio" aria-label="Brújula de Mercado · Spectrum, inicio">
+    <svg class="cmp" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="none" stroke="#D9B56C" stroke-width="1.5"/><path d="M16 3.6v2.4M16 26v2.4M3.6 16h2.4M26 16h2.4" stroke="#D9B56C" stroke-width="1.5" stroke-linecap="round"/><polygon points="23,9 17.84,17.84 14.16,14.16" fill="#D9B56C"/><polygon points="9,23 17.84,17.84 14.16,14.16" fill="#56657F"/><circle cx="16" cy="16" r="1.6" fill="#0B1322"/></svg>
+    <span class="wmA"><span class="t">Brújula <span>de Mercado</span></span><span class="s"><svg class="spx sm" viewBox="41.6 226.1 65.6 65.6" aria-hidden="true"><polygon points="46.59,276.48 48.34,228.77 43.66,228.77 45.41,276.48" fill="#E1694A"/><circle cx="46.00" cy="228.77" r="2.34" fill="#E1694A"/><polygon points="49.36,277.00 63.40,231.37 58.88,230.16 48.23,276.70" fill="#E9A84B"/><circle cx="61.14" cy="230.77" r="2.34" fill="#E9A84B"/><polygon points="51.90,278.22 77.28,237.78 73.22,235.44 50.89,277.64" fill="#D9C24C"/><circle cx="75.25" cy="236.61" r="2.34" fill="#D9C24C"/><polygon points="54.04,280.06 89.02,247.56 85.71,244.25 53.22,279.23" fill="#3FAE7A"/><circle cx="87.37" cy="245.91" r="2.34" fill="#3FAE7A"/><polygon points="55.64,282.39 97.83,260.05 95.49,256.00 55.05,281.37" fill="#2CB5C8"/><circle cx="96.66" cy="258.02" r="2.34" fill="#2CB5C8"/><polygon points="56.57,285.05 103.11,274.39 101.90,269.87 56.27,283.92" fill="#3A97DE"/><circle cx="102.51" cy="272.13" r="2.34" fill="#3A97DE"/><polygon points="56.79,287.86 104.50,289.61 104.50,284.94 56.79,286.69" fill="#4A6FD0"/><circle cx="104.50" cy="287.27" r="2.34" fill="#4A6FD0"/><circle cx="46.00" cy="287.27" r="3.86" fill="#FFFFFF"/></svg>Spectrum</span></span>
+  </a>
+  <div class="top-r">
+    <span id="status" class="status" aria-live="polite"></span>
+    <button type="button" id="btn-refresh" class="icon-btn" data-act="refresh" aria-label="Actualizar datos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="view" tabindex="-1"><p class="muted center">Cargando…</p></main>
+
+<nav class="tabs" aria-label="Secciones">
+  <a href="#inicio" data-tab="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.8 8.2l-2.2 5.4-5.4 2.2 2.2-5.4z"/></svg><span>Inicio</span></a>
+  <a href="#mercados" data-tab="mercados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7.5 14.5l3.5-3.5 3 3 5-6"/></svg><span>Mercados</span></a>
+  <a href="#riesgo" data-tab="riesgo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/></svg><span>Riesgo</span></a>
+  <a href="#portafolio" data-tab="portafolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></svg><span>Portafolio</span></a>
+  <a href="#noticias" data-tab="noticias"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A1.5 1.5 0 0 1 5.5 5h10A1.5 1.5 0 0 1 17 6.5V19H6a2 2 0 0 1-2-2z"/><path d="M17 9h2.5a.5.5 0 0 1 .5.5V17a2 2 0 0 1-2 2M7.5 9h6M7.5 12.5h6M7.5 16h3.5"/></svg><span>Noticias</span></a>
+  <a href="#ajustes" data-tab="ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Ajustes</span></a>
+</nav>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="Detalle">
+    <button type="button" id="sheet-close" class="icon-btn sheet-x" data-act="close-sheet" aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+<noscript><p class="muted center">Brújula de Mercado necesita JavaScript.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

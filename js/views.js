@@ -1,0 +1,767 @@
+// Vistas: cada función devuelve HTML. Los eventos se manejan por delegación en app.js (data-act).
+import { CLASSES, KEY_LINKS, VERSION, TICKER } from './config.js';
+import { gauge, spark, zoneBar, riskMatrix, riskRadar, fmtDate } from './charts.js';
+import { quote, tilesFor, heatmap, PERIODS, VMAX, tagNews, inst, retSeries } from './model.js';
+import { rankedNews } from './lectura.js';
+import { roBar, roDetail } from './riskonoff.js';
+import { HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay } from './indices.js';
+import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
+import { sinceStrip } from './visita.js';
+import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
+import { regimeOf, regimeCard } from './regimen.js';
+import { calendarCard, wirpCard } from './vista-mercados.js';
+import { pfCfg, compCardPf, retCard } from './vista-portafolio.js';
+import { fmt, fmtSigned, esc, addDays, todayStr, valAt, percentile, diffSince, changeSince, ytdChange, minMaxSince, sma, volPercentile } from './util.js';
+
+const I = {
+  info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.01"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/></svg>',
+  trend: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 16.5l5.5-5.5 4 4 7.5-7.5"/><path d="M15 7.5h5.5V13"/></svg>',
+  scale: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M7.5 20h9M5 7h14"/><path d="M5 7l-2.5 6.5a3 3 0 0 0 5 0zM19 7l-2.5 6.5a3 3 0 0 0 5 0z"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.6"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.6"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>',
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
+  oct: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/><path d="M12 8v5M12 16.2v.01"/></svg>',
+  ok: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.3 12.3l2.5 2.5 5-5.3"/></svg>',
+  lines: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 10.5h14M5 15h9M5 19.5h6"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>',
+  news: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h11v14H6.5A1.5 1.5 0 0 1 5 17.5z"/><path d="M16 9h3v8.5a1.5 1.5 0 0 1-3 0M8 9h5M8 12.5h5M8 16h3"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'
+};
+const toneIcon = (tone) => (tone === 'serious' || tone === 'critical' ? I.oct : tone === 'warn' ? I.alert : I.ok);
+
+export function relTime(ms) {
+  if (!ms) return '—';
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'ahora';
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `hace ${h} h`;
+  return `hace ${Math.round(h / 24)} d`;
+}
+const asOfText = (q) => (q.srcLabel ? q.srcLabel : q.live ? 'En vivo' : q.manual ? 'Manual' : q.asOf ? 'Cierre ' + fmtDate(q.asOf, 'short') : '');
+// En acciones se prioriza mostrar si el dato es futuro, preapertura o cierre (no la tendencia).
+const footText = (q) => (q.src && q.src !== 'live' ? asOfText(q) : (q.trend || asOfText(q)));
+const tkTag = (q) => (q.src === 'fut' ? ' fut.' : q.src === 'pre' ? ' pre' : '');
+
+// ---------- Piezas compartidas ----------
+function seg(act, options, current, label) {
+  return `<div class="seg" role="group" aria-label="${esc(label)}">${options.map(([v, t]) =>
+    `<button type="button" data-act="${act}" data-v="${esc(v)}" aria-pressed="${v === current}">${esc(t)}</button>`).join('')}</div>`;
+}
+function chips(current) {
+  return `<div class="chips" role="group" aria-label="Clase de activo">${CLASSES.map((c) =>
+    `<button type="button" class="chip" data-act="cls" data-v="${c.id}" aria-pressed="${c.id === current}">${esc(c.label)}</button>`).join('')}</div>`;
+}
+function meter(level, tone) {
+  return `<span class="meter t-${tone}" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= level ? 'on' : ''}"></i>`).join('')}</span>`;
+}
+// Antigüedad de los datos que arma el proceso diario en GitHub (Valoración, TES, bonos y monedas).
+// Corre a las 5:17 a. m., 7:37 a. m. y 5:43 p. m.; si pasan más de 26 horas sin datos nuevos, se avisa.
+export function valAge(c) {
+  const g = c.D.val && c.D.val.generado;
+  if (!g) return null;
+  const t = Date.parse(g);
+  if (!isFinite(t)) return null;
+  const h = (Date.now() - t) / 36e5;
+  const d = new Date(t);
+  const hoy = new Date();
+  const same = d.toDateString() === hoy.toDateString();
+  const ayer = new Date(hoy.getTime() - 864e5).toDateString() === d.toDateString();
+  const hora = d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+  const dia = same ? 'hoy' : ayer ? 'ayer' : d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+  return { h, stale: h > 26, txt: `${dia}, ${hora}` };
+}
+export function banner(c) {
+  if (c.D.demo) {
+    return `<div class="banner demo"><div><strong>Modo demostración.</strong> Las cifras son sintéticas. Conecta tus claves gratuitas para ver datos en vivo.</div><a class="btn sm" href="#ajustes">Conectar</a></div>`;
+  }
+  const errs = Object.entries(c.D.status).filter(([, v]) => v.state === 'error');
+  const missing = Object.entries(c.D.status).filter(([k, v]) => v.state === 'missing' && k !== 'news');
+  if (errs.length) {
+    const names = { fred: 'FRED', fh: 'Finnhub', td: 'Twelve Data', trm: 'TRM', news: 'Noticias', conews: 'Noticias de Colombia', gnews: 'Google Noticias', yf: 'Yahoo Finance', val: 'Datos de Valoración', ret: 'Datos del portafolio', cal: 'Calendario económico', wirp: 'Tasas esperadas' };
+    return `<div class="banner err"><div><strong>Algunas fuentes fallaron:</strong> ${errs.map(([k, v]) => `${names[k] || k} (${esc(v.msg)})`).join(' · ')}</div><a class="btn sm" href="#ajustes">Revisar</a></div>`;
+  }
+  const va = valAge(c);
+  if (va && va.stale) {
+    return `<div class="banner"><div><strong>Datos de Valoración atrasados:</strong> la última actualización del proceso diario fue ${esc(va.txt)}. Se muestran los últimos datos disponibles.</div></div>`;
+  }
+  if (missing.length) {
+    return `<div class="banner"><div>Faltan claves para completar el tablero (${missing.map(([k]) => ({ fred: 'FRED', fh: 'Finnhub', td: 'Twelve Data' }[k] || k)).join(', ')}).</div><a class="btn sm" href="#ajustes">Agregar</a></div>`;
+  }
+  return '';
+}
+
+function tile(q) {
+  return `<a class="tile" href="#activo-${q.id}" aria-label="${esc(q.it.name)} ${esc(q.valueText)}, ${esc(q.chgText)}">
+<span class="tile-top"><span class="tile-name"><b>${esc(q.it.name)}</b><small>${esc(q.it.sub)}</small></span>${spark(q.spark, q.tone)}</span>
+<span class="tile-val">${esc(q.valueText)}</span>
+<span class="tile-foot"><span class="chg t-${q.tone}">${esc(q.chgText)}</span><small>${esc(footText(q))}</small></span></a>`;
+}
+
+// ---------- Inicio ----------
+function ticker(c) {
+  return `<div class="ticker" aria-label="Cotizaciones clave">${TICKER.map((id) => {
+    const q = c.q(id);
+    return `<a class="tk" href="#activo-${id}"><span class="tk-h"><span>${esc((q.it.short || q.it.name) + tkTag(q))}</span><span class="t-${q.tone}">${esc(q.chgText)}</span></span><b>${esc(q.valueText)}</b></a>`;
+  }).join('')}</div>`;
+}
+
+// ---------- Instrumentos ----------
+export const KIND = {
+  apetito: { title: 'Brújula', sub: 'Apetito por riesgo', q: '¿Qué tan dispuesto está el mercado a asumir riesgo?' },
+  tendencia: { title: 'Tendencia', sub: '', q: '¿Los precios suben o bajan de forma sostenida frente a sus medias de 50 y 200 días?' },
+  valoracion: { title: 'Valoración', sub: '', q: '¿Qué tan caros están los activos frente a su historia?' },
+  riesgo: { title: 'Mapa de riesgos', sub: '', q: '¿Dónde se están acumulando los riesgos que podrían cambiar el rumbo?' }
+};
+const KICON = { apetito: I.shield, tendencia: I.trend, valoracion: I.scale, riesgo: I.alert };
+// Tono del cambio: más apetito o más tendencia es positivo; más riesgo es negativo; la valoración es neutra.
+const dTone = (kind, d) => (d == null || Math.abs(d) < 0.5 ? 'neu' : kind === 'valoracion' ? 'neu' : (kind === 'riesgo' ? -d : d) > 0 ? 'pos' : 'neg');
+function deltaTxt(V, short = false) {
+  if (!V || V.delta == null) return '';
+  const a = Math.abs(V.delta);
+  const cmp = short ? { dia: 'vs. ayer', semana: 'vs. semana anterior', mes: 'vs. mes anterior', ytd: 'vs. período anterior', desde: 'vs. período anterior' }[V.horizon] : perText(V.horizon, V).cmp;
+  return a < 0.5 ? `Sin cambio ${cmp}` : `${V.delta > 0 ? '▲' : '▼'} ${fmt(a, 1)} pts ${cmp}`;
+}
+const NEED = {
+  global: 'datos de FRED', us: 'datos de FRED', eu: 'datos de FRED, Yahoo Finance (Euro Stoxx 50) y la historia de EZU (Twelve Data)', cn: 'datos de FRED y la historia de MCHI (Twelve Data)',
+  em: 'datos de FRED y la historia de EMXC (Twelve Data)', colombia: 'datos de FRED, la TRM y la historia de COLO (Twelve Data)'
+};
+
+function hzSeg(c, kind = 'apetito') {
+  const Ik = c.I && c.I[kind];
+  const from = c.S.hzFrom || defaultFrom();
+  const seg = `<div class="seg hz" role="group" aria-label="Horizonte">${HORIZONS.map(([v, t]) => {
+    const H = Ik && Ik.byH[v];
+    const sc = H && H.value != null ? Math.round(H.value) : null;
+    const zi = kind === 'riesgo' ? '' : `z${zIdx(sc)}`;
+    const lab = v === 'desde' ? `Desde el ${fmtDate(from)}` : v === 'dia' ? 'Día (hoy)' : `${t} (promedio)`;
+    return `<button type="button" data-act="hz" data-v="${v}" aria-pressed="${v === c.ui.hz}" aria-label="${esc(lab)}${sc == null ? '' : `: ${sc} de 100`}"><span>${esc(t)}</span>${sc == null ? `<small>${v === 'desde' ? esc(fmtDate(from, 'short')) : '—'}</small>` : `<b class="${kind === 'riesgo' ? 'r-' + riskTone(sc) : zi}">${sc}</b>`}</button>`;
+  }).join('')}</div>`;
+  if (c.ui.hz !== 'desde') return seg;
+  // Fecha de inicio: hasta 5 años atrás (los percentiles necesitan la historia previa) y hasta ayer.
+  const max = addDays(todayStr(), -1), min = addDays(todayStr(), -1826);
+  return `${seg}<div class="hz-from"><label for="hz-from">Calcular desde</label><input type="date" id="hz-from" value="${esc(from)}" min="${min}" max="${max}"><span>hasta hoy</span></div>`;
+}
+// Selector de región: mapa del mundo con la región elegida resaltada; las etiquetas sobre el mapa son los botones.
+const MAP_KEY = { us: 'usa', eu: 'euro', cn: 'china', em: 'emx', colombia: 'colombia' };
+function scopeChips(c) {
+  const sel = c.ui.scope;
+  const fillOf = (k) => (sel === 'global' || MAP_KEY[sel] === k ? 'on' : 'reg');
+  const svg = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none" aria-hidden="true"><path class="m-rest" d="${MAP_PATHS.rest}"/>${
+    Object.entries(MAP_KEY).map(([v, k]) => `<path class="m-${fillOf(k)}" data-act="scope" data-v="${v}" d="${MAP_PATHS[k]}"/>`).join('')}</svg>`;
+  const lab = SCOPES.map(([v, t]) => {
+    const [x, y] = MAP_LABELS[v === 'global' ? 'global' : MAP_KEY[v]];
+    return `<button type="button" class="m-lab" style="left:${x}%;top:${y}%" data-act="scope" data-v="${v}" aria-pressed="${v === sel}">${esc(t)}</button>`;
+  }).join('');
+  return `<div class="mapsel" role="group" aria-label="Región">${svg}${lab}</div>`;
+}
+// Valoración: las tarjetas muestran la agregada o la del activo elegido (Acciones, Bonos o Moneda).
+const vOf = (c, kind) => (kind === 'valoracion' ? c.V.valView || c.V.valoracion : c.V[kind]);
+const iOf = (c, kind) => (kind === 'valoracion' ? c.I.valView || c.I.valoracion : c.I[kind]);
+const chartKind = (kind) => (kind === 'valoracion' ? 'valView' : kind);
+// Selector de activo de Valoración (va en la tarjeta, en Riesgo y en el detalle).
+function valPartSel(c) {
+  return `<div class="valpart">${seg('valpart', VAL_PARTS, valPart(c.S), 'Valoración por activo')}</div>`;
+}
+const PART_NAME = { rv: 'Acciones', bono: 'Bonos 10 años', fx: 'Moneda' };
+// Sin puntaje (p. ej., P/U del COLCAP en construcción): se muestran los datos que sí hay.
+function valEmpty(c, V) {
+  const rows = V && V.comps && V.comps.length ? `<ul class="cms">${compRows(V, 'valoracion')}</ul>` : '';
+  return `<p class="muted">${rows ? 'Todavía sin puntaje: la historia de este dato está en construcción.' : 'Sin datos suficientes todavía.'}</p>${rows}`;
+}
+// Componentes de un instrumento: barra = puntaje orientado como el instrumento (0–100).
+function compRows(V, kind, max = 99) {
+  // En Semana, Mes, YTD y Desde la barra es el promedio del período; el dato del indicador es el de hoy.
+  const pre = V.horizon === 'dia' ? '' : 'Hoy: ';
+  return V.comps.slice(0, max).map((x) => {
+    const sc = kind === 'apetito' ? x.score : x.v;
+    const d = kind === 'apetito' ? x.d : x.v != null && x.prev != null ? x.v - x.prev : null;
+    const dt = d == null || Math.abs(d) < 1 ? '' : `<small class="t-${dTone(kind, d)}">${d > 0 ? '▲' : '▼'}${fmt(Math.abs(d), 0)}</small>`;
+    const bar = kind === 'riesgo' ? `r-${riskTone(sc)}` : `z${zIdx(sc)}`;
+    return `<li class="cm"><span class="cm-n"><b>${esc(x.name)}</b><small>${esc(pre + compSub(x, kind))}</small></span><span class="d-bar" aria-hidden="true"><i class="${bar}" style="width:${sc == null ? 0 : Math.max(2, Math.round(sc))}%"></i></span><span class="cm-v">${sc == null ? '—' : fmt(sc, 0)}${dt}</span></li>`;
+  }).join('');
+}
+
+export function brujulaCard(c) {
+  const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc);
+  let body;
+  if (!V || V.value == null) {
+    body = `${gauge(null, 'Brújula sin datos')}<p class="muted center">Se necesitan ${NEED[sc] || NEED.global} para calcular la Brújula${c.ui.hz === 'desde' ? ' desde la fecha elegida' : ''}.</p>`;
+  } else {
+    const live = V.live ? '<span class="live-tag">En vivo</span> ' : '';
+    body = `<div class="gauge-wrap">${gauge(V.value, `Brújula ${scName}, ${hzName(c.ui.hz)}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div>
+<div class="regime"><strong>${esc(V.zone)}</strong><span class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V))}</span></div>
+<div class="ichart" data-chart="inst" data-kind="apetito" aria-hidden="true"></div>
+<button type="button" class="cm-btn" data-act="pillar" data-v="apetito" aria-label="Ver los componentes de la Brújula"><ul class="cms">${compRows(V, 'apetito')}</ul></button>
+<p class="note">${live}${esc(perText(V.horizon, V).now === 'hoy' ? 'Valor de hoy' : cap(perText(V.horizon, V).now))}. Cada componente se mide como percentil de sus últimos ${YEARS} años; barra más larga = más apetito por riesgo.</p>`;
+  }
+  return `<section class="card bru" aria-labelledby="h-bru"><div class="card-h"><h2 id="h-bru">Brújula<span class="h-sub">Apetito por riesgo</span><button type="button" class="ib" data-act="method" aria-label="Cómo se calcula">${I.info}</button></h2></div>
+${scopeChips(c)}${hzSeg(c)}${body}</section>`;
+}
+const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+
+// Tendencia y Valoración: valor, zona, barra de zonas, serie y componentes.
+const ZLAB = { tendencia: ['Bajista', 'Lateral', 'Alcista'], valoracion: ['Barata', 'Neutral', 'Exigente'] };
+export function instCard(c, kind) {
+  const V = vOf(c, kind), K = KIND[kind], isVal = kind === 'valoracion';
+  const vp = isVal ? valPart(c.S) : 'all';
+  const head = `<div class="card-h"><h2 id="h-${kind}" class="h-icon">${KICON[kind]}${K.title}${vp !== 'all' ? `<span class="h-sub">${PART_NAME[vp]}</span>` : ''}</h2><button type="button" class="ib" data-act="pillar" data-v="${kind}" aria-label="Detalle de ${K.title}">${I.info}</button></div>${isVal ? valPartSel(c) : ''}`;
+  if (!V || V.value == null) return `<section class="card inst" aria-labelledby="h-${kind}">${head}${isVal ? valEmpty(c, V) : '<p class="muted">Sin datos suficientes todavía.</p>'}</section>`;
+  const z = zIdx(V.value);
+  return `<section class="card inst" aria-labelledby="h-${kind}">${head}
+<div class="in-top"><b class="in-v z${z}">${Math.round(V.value)}</b><span class="in-z"><strong>${esc(V.zone)}</strong><small class="t-${dTone(kind, V.delta)}">${esc(deltaTxt(V, true))}</small></span></div>
+${zoneBar(V.value, V.prev, `${K.title}: ${Math.round(V.value)} de 100, ${V.zone}`)}<div class="zb-lab" aria-hidden="true">${ZLAB[kind].map((t) => `<span>${t}</span>`).join('')}</div>
+<div class="ichart sm" data-chart="inst" data-kind="${chartKind(kind)}" aria-hidden="true"></div>
+<button type="button" class="cm-btn" data-act="pillar" data-v="${kind}" aria-label="Ver los componentes de ${K.title}"><ul class="cms">${compRows(V, kind)}</ul></button>
+${V.note ? `<p class="note">${esc(V.note)}</p>` : ''}</section>`;
+}
+
+// Mapa de riesgos: matriz nivel × cambio (o telaraña del nivel de hoy) y lista de focos.
+const FO_ORDER = { alerta: 0, alto: 1, vigilar: 2, alivio: 3, calma: 4, na: 5 };
+const sortFocos = (xs) => xs.map((x) => ({ ...x, st: focoState(x) }))
+  .sort((a, b) => FO_ORDER[a.st.key] - FO_ORDER[b.st.key] || (b.score || 0) - (a.score || 0));
+function focos(V) {
+  return sortFocos(V.comps.map((x) => ({ ...x, score: x.v, d: x.v != null && x.prev != null ? x.v - x.prev : null })));
+}
+const ST_ICON = { alerta: I.oct, alto: I.alert, vigilar: I.alert, alivio: I.alert, calma: I.ok, na: I.info };
+const RD_CMP = [['no', 'Ninguna'], ['1s', '1S'], ['1m', '1M'], ['3m', '3M'], ['1a', '1A'], ['fecha', 'Fecha']];
+const RD_BACK = { '1s': [7, 'hace 1 semana'], '1m': [30, 'hace 1 mes'], '3m': [91, 'hace 3 meses'], '1a': [365, 'hace 1 año'] };
+// Telaraña: nivel de hoy de cada foco frente a la fecha elegida (mismo orden de ejes siempre).
+function radarData(c, V) {
+  const Ir = c.I.riesgo, d0 = Ir.date;
+  const k = RD_CMP.some(([v]) => v === c.S.radarCmp) ? c.S.radarCmp : '1m';
+  let dc = null, dcTxt = '';
+  if (k === 'fecha') { dc = wkDay(c.S.radarFrom && c.S.radarFrom < d0 ? c.S.radarFrom : addDays(d0, -30)); dcTxt = fmtDate(dc); }
+  else if (RD_BACK[k]) { dc = wkDay(addDays(d0, -RD_BACK[k][0])); dcTxt = `${RD_BACK[k][1]} (${fmtDate(dc, k === '1a' ? 'full' : 'short')})`; }
+  const now = Ir.daily(d0).vals, then = dc ? Ir.daily(dc).vals : null;
+  const items = V.comps.map((x, i) => {
+    const a = now[i], b = then && then[i];
+    const score = a && a.p != null ? a.p : null, before = b && b.p != null ? b.p : null;
+    return { ...x, now: a, score, before, d: score != null && before != null ? score - before : null };
+  });
+  return { k, d0, dc, dcTxt, items: sortFocos(items), axes: items.map((x) => ({ ...x, st: focoState(x) })) };
+}
+export function mapaCard(c, full = false) {
+  const V = c.V.riesgo;
+  if (!V || V.value == null) return `<section class="card mapa"><div class="card-h"><h2>Mapa de riesgos</h2></div><p class="muted">Necesita la clave de FRED (tasas, curva, inflación esperada, estrés, petróleo y dólar).</p></section>`;
+  const tone = riskTone(V.value);
+  const mv = c.S.mapView === 'arana' ? 'arana' : 'matriz';
+  let F, fig, lead, ctl = '', vs = '';
+  if (mv === 'arana') {
+    // Telaraña: el dato de hoy y, si se elige, la comparación con otra fecha (línea punteada).
+    const R = radarData(c, V);
+    F = R.items;
+    vs = R.dc ? ` vs. ${fmtDate(R.dc, R.k === '1a' || R.k === 'fecha' ? 'full' : 'short')}` : '';
+    const rpts = R.axes.map((x) => ({ sn: x.sn, name: x.name, x: x.score, prev: x.before, tone: x.st.tone, state: x.st.label }));
+    fig = `${riskRadar(rpts, { label: `Telaraña de riesgos ${scopeName(c.ui.scope)}, hoy${R.dc ? ' frente al ' + fmtDate(R.dc) : ''}` })}
+<div class="rd-leg" aria-hidden="true"><span><i></i>Hoy (${esc(fmtDate(R.d0, 'short'))})</span>${R.dc ? `<span><i class="p"></i>${esc(R.k === 'fecha' ? fmtDate(R.dc) : cap(R.dcTxt))}</span>` : ''}</div>`;
+    lead = `Nivel de hoy de cada foco: percentil de ${YEARS} años, hacia afuera más riesgo.${R.dc ? ` La línea punteada es el nivel ${R.k === 'fecha' ? 'del ' + fmtDate(R.dc) : R.dcTxt}.` : ''}`;
+    const min = addDays(todayStr(), -1826), max = addDays(R.d0, -1);
+    ctl = `<div class="rd-cmp"><span class="lab">Comparar con</span>${seg('rdcmp', RD_CMP, R.k, 'Comparar la telaraña con')}</div>
+${R.k === 'fecha' ? `<div class="hz-from"><label for="rd-from">Comparar con el</label><input type="date" id="rd-from" value="${esc(R.dc)}" min="${min}" max="${max}"></div>` : ''}`;
+  } else {
+    F = focos(V);
+    const per = c.ui.hz === 'dia' ? 'hoy frente a ayer' : `${perText(c.ui.hz, V).now} ${perText(c.ui.hz, V).cmp}`;
+    const pts = F.filter((x) => x.score != null).map((x) => ({ sn: x.sn, name: x.name, x: x.score, y: x.d == null ? 0 : x.d, tone: x.st.tone, state: x.st.label }));
+    fig = `${riskMatrix(pts, { label: `Mapa de riesgos ${scopeName(c.ui.scope)}`, years: YEARS })}
+<div class="mq-leg" aria-hidden="true"><span><i class="alt"></i>Riesgo alto</span><span><i class="mod"></i>Moderado</span><span><i class="baj"></i>Bajo</span></div>`;
+    lead = `Cada punto es un foco de riesgo: su nivel frente a ${YEARS} años (→) y cuánto cambió (↑), ${per}.`;
+  }
+  // En el inicio, los 4 focos más relevantes (la figura los muestra todos); en Riesgo, la lista completa.
+  const rows = F.slice(0, full ? 99 : 4).map((x) => `<li class="fo t-${x.st.tone}"><span class="al-ic">${ST_ICON[x.st.key]}</span><span class="al-b"><span class="al-h"><b>${esc(x.name)}</b><span>${esc(x.st.label)} · ${x.score == null ? '—' : fmt(x.score, 0)}</span></span>
+<span class="al-d">${esc(compSub(x, 'riesgo'))}${x.d == null ? '' : Math.abs(x.d) < 0.5 ? ` · sin cambio${vs}` : ` · ${x.d >= 0 ? '+' : '−'}${fmt(Math.abs(x.d), 0)} pts${vs}`}</span></span></li>`).join('');
+  return `<section class="card mapa" aria-labelledby="h-ros"><div class="card-h"><h2 id="h-ros" class="h-icon">${I.alert}Mapa de riesgos</h2><button type="button" class="badge t-${tone}" data-act="pillar" data-v="riesgo" aria-label="Mapa de riesgos: ${esc(zoneFor('riesgo', V.value))}, ${fmt(V.value, 0)}. Ver detalle">${toneIcon(tone)}${esc(zoneFor('riesgo', V.value))} · ${fmt(V.value, 0)}</button></div>
+<div class="mq-tg">${seg('mapview', [['matriz', 'Matriz'], ['arana', 'Telaraña']], mv, 'Vista del Mapa de riesgos')}</div>${ctl}
+<p class="note pre">${esc(lead)}${V.note ? ' ' + esc(V.note) : ''}</p>
+<div class="mq-b"><div class="mq-fig">${fig}</div>
+<ul class="alerts focos">${rows}</ul></div>
+${full ? '' : `<a class="link block" href="#riesgo">Ver el detalle en Riesgo${I.chev}</a>`}</section>`;
+}
+
+// ---------- El mercado hoy (antes «Lectura del día») ----------
+function newsLink(n) {
+  const inner = `${I.news}<span class="dn-b"><span class="dn-t">${esc(n.title)}</span><small>${esc([n.source, n.t ? relTime(n.t) : ''].filter(Boolean).join(' · '))}</small></span>`;
+  return n.url ? `<a class="drv-n" href="${esc(n.url)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="drv-n">${inner}</span>`;
+}
+function speakBtn() {
+  return `<button type="button" class="pill-btn" data-act="speak" aria-label="${voiceState.on ? 'Detener la lectura' : 'Escuchar El mercado hoy'}">${voiceState.on ? `${I.stop}Detener` : `${I.play}Escuchar`}</button>`;
+}
+function lecScope(c, L) {
+  const co = L.scope === 'colombia';
+  const reg = !co && c.ui.scope !== 'global' ? scopeName(c.ui.scope) : '';
+  return co ? 'Colombia' : reg || 'Global';
+}
+// Recuadro de la Lectura del día arriba del inicio (iPhone e iPad): titular, Escuchar y «Ver más» en el sitio.
+export function lecturaStrip(c) {
+  const L = c.L, open = !!c.ui.lecOpen;
+  const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
+  return `<section class="card lec-strip${open ? ' open' : ''}" aria-labelledby="h-lec"><div class="ls-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
+${roBar(L.ro)}<button type="button" class="ls-lead" data-act="lec-toggle" aria-expanded="${open}" aria-controls="ls-more"><span class="lead">${esc(L.headline || 'Preparando El mercado hoy…')}</span><span class="ls-more-t">${open ? 'Ver menos' : 'Ver más'}${I.chev}</span></button>
+<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
+<div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></div></section>`;
+}
+export function lecturaCard(c) {
+  const L = c.L;
+  const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
+  return `<section class="card lec" aria-labelledby="h-lec"><div class="card-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
+${roBar(L.ro)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
+<div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></section>`;
+}
+// Qué lo está moviendo: un recuadro por impulsor con su catalizador y la noticia.
+export function motoresCard(c) {
+  const L = c.L;
+  const ds = L.drivers || [];
+  if (!ds.length) return '';
+  const st = c.D.status && ((c.D.status.gnews && c.D.status.gnews.state === 'ok') ? c.D.status.gnews : c.D.status.news);
+  const noNews = !ds.some((d) => d.news) && st && st.state === 'error' ? `<p class="note">No se pudieron cargar las noticias: ${esc(st.msg)}</p>` : '';
+  const items = ds.map((d) => {
+    const cat = d.catalyst && d.catalyst.para ? `<p class="mo-c"><b>Catalizador:</b> ${esc(cap(d.catalyst.para))}. ${esc(d.catalyst.mech || '')}</p>` : `<p class="mo-c">${esc(d.text)}</p>`;
+    return `<li class="mo"><div class="drv-h"><span class="drv-tag t-${d.tone}">${esc(d.tag)}</span><small>${esc(d.when || '')}</small></div><b class="drv-t">${esc(d.title)}</b>${cat}${d.news ? newsLink(d.news) : ''}</li>`;
+  }).join('');
+  return `<section class="card mot" aria-labelledby="h-mot"><div class="card-h"><h2 id="h-mot" class="h-icon">${I.news}Qué lo está moviendo<span class="lec-scope">${esc(L.scope === 'colombia' ? 'Colombia' : 'Global')}</span></h2></div>
+<ul class="mos">${items}</ul>${noNews}<button type="button" class="link block" data-act="lectura">Ver el análisis completo de cada impulsor${I.chev}</button></section>`;
+}
+// Lectura completa (hoja): resumen, cada impulsor con su análisis, qué vigilar y más titulares.
+export function lecturaSheet(c) {
+  const L = c.L;
+  const co = L.scope === 'colombia';
+  const drivers = (L.drivers || []).map((d) => `<li class="drv"><div class="drv-h"><span class="drv-tag t-${d.tone}">${esc(d.tag)}</span><small>${esc(d.when || '')}</small></div>
+<b class="drv-t">${esc(d.title)}</b>${d.catalyst && d.catalyst.text ? `<p class="drv-c"><b>Catalizador:</b> ${esc(d.catalyst.text.replace(/^Catalizador:\s*/, ''))}</p>` : ''}<p>${esc(d.text)}</p>${d.news ? newsLink(d.news) : ''}</li>`).join('');
+  const watch = (L.watch || []).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
+  const heads = (L.headlines || []).map((n) => {
+    const inner = `<span class="lh-t">${esc(n.title)}</span><small>${esc([n.source, n.t ? relTime(n.t) : ''].filter(Boolean).join(' · '))}</small>`;
+    return `<li>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${inner}</a>` : inner}</li>`;
+  }).join('');
+  const reg = !co && c.ui.scope !== 'global' ? scopeName(c.ui.scope) : '';
+  return `<h2>El mercado hoy · ${esc(lecScope(c, L))}</h2>${roBar(L.ro)}<div class="sh-act">${speakBtn()}</div>
+<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.body || 'Sin datos suficientes todavía.')}</p>
+${drivers ? `<h3 class="lec-h">Qué lo está moviendo</h3><ul class="drvs">${drivers}</ul>` : ''}
+${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
+${heads ? `<h3 class="lec-h">${co ? 'Más titulares de Colombia' : 'Más titulares'}</h3><ul class="lheads">${heads}</ul>` : ''}
+<a class="link block" href="#noticias">Ver todas las noticias${I.chev}</a>
+${L.ro ? `<p class="note">${esc(roDetail(L.ro))}</p>` : ''}<p class="note">Lectura automática con reglas sobre los datos de ${co ? 'TRM, Twelve Data, FRED, Yahoo Finance y Google Noticias' : 'FRED, Yahoo Finance, Twelve Data, Finnhub y Google Noticias'}; cada impulsor muestra el titular más relacionado. ${reg ? `Los impulsores son globales; las cifras de la Brújula son las de ${esc(reg)}. ` : ''}${co ? 'Elige «Global» en la Brújula para ver la lectura internacional.' : 'Elige «Colombia» en la Brújula para ver la lectura local.'} No es una recomendación de inversión.</p>`;
+}
+
+function mercadosCard(c) {
+  return `<section class="card" aria-labelledby="h-mer"><div class="card-h"><h2 id="h-mer">Mercados</h2><a class="link" href="#mercados">Ver todo${I.chev}</a></div>
+${chips(c.ui.cls)}<div class="tiles">${tilesFor(c.ui.cls).map((id) => tile(c.q(id))).join('')}</div></section>`;
+}
+
+function cell(v, vmax) {
+  if (v == null || !isFinite(v)) return '<td class="hm-c na">—</td>';
+  const a = (0.1 + 0.32 * Math.min(1, Math.abs(v * 100) / vmax)).toFixed(3);
+  const cls = v > 0 ? 'hm-up' : v < 0 ? 'hm-dn' : '';
+  return `<td class="hm-c ${cls}" style="--a:${a}">${fmtSigned(v * 100, Math.abs(v * 100) >= 10 ? 1 : 2)}%</td>`;
+}
+export function regionesCard(c) {
+  const per = c.ui.per;
+  const rows = heatmap(c.D, per);
+  const [ve, vf] = VMAX[per];
+  return `<section class="card" aria-labelledby="h-reg"><div class="card-h"><h2 id="h-reg">Mapa de regiones</h2>${seg('per', PERIODS.map((p) => [p, p]), per, 'Período')}</div>
+<p class="note pre">Verde: el activo se valoriza. Acciones en moneda local (índices) o en dólares (ETF); divisa frente al USD (en EE.UU., dólar amplio).${per === '1D' && rows.some((r) => r.src === 'fut' || r.src === 'pre') ? ' Fuera del horario de Nueva York se usan futuros y preapertura.' : ''}</p>
+<div class="hm-wrap"><table class="hm"><thead><tr><th scope="col">Región</th><th scope="col">Acciones</th><th scope="col">Divisa</th></tr></thead><tbody>
+${rows.map((r) => `<tr><th scope="row">${esc(r.name)}<small>${esc(r.ticker || '')}</small></th>${cell(r.eq, ve)}${cell(r.fx, vf)}</tr>`).join('')}
+</tbody></table></div><div class="legend"><span>▼ Se desvaloriza</span><span class="sw" aria-hidden="true"><i class="hm-dn" style="--a:.42"></i><i class="hm-dn" style="--a:.2"></i><i></i><i class="hm-up" style="--a:.2"></i><i class="hm-up" style="--a:.42"></i></span><span>Se valoriza ▲</span></div></section>`;
+}
+
+// Ícono del medio a la izquierda de cada noticia (idea 11 de la v4). El ícono se pide al servicio público de íconos
+// de Google con el dominio del medio; si no carga, queda un círculo con la inicial.
+const SRC_DOM = {
+  reuters: 'reuters.com', bloomberg: 'bloomberg.com', 'bloomberg línea': 'bloomberglinea.com', 'bloomberg linea': 'bloomberglinea.com', cnbc: 'cnbc.com',
+  marketwatch: 'marketwatch.com', yahoo: 'finance.yahoo.com', 'yahoo finance': 'finance.yahoo.com', seekingalpha: 'seekingalpha.com', 'seeking alpha': 'seekingalpha.com',
+  benzinga: 'benzinga.com', 'financial times': 'ft.com', ft: 'ft.com', 'the wall street journal': 'wsj.com', wsj: 'wsj.com', "barron's": 'barrons.com',
+  forbes: 'forbes.com', 'business insider': 'businessinsider.com', 'investing.com': 'investing.com', 'motley fool': 'fool.com', 'the motley fool': 'fool.com',
+  zacks: 'zacks.com', thestreet: 'thestreet.com', fortune: 'fortune.com', 'associated press': 'apnews.com', 'ap news': 'apnews.com', cnn: 'cnn.com', bbc: 'bbc.com',
+  'the economist': 'economist.com', axios: 'axios.com', 'fox business': 'foxbusiness.com', 'nasdaq': 'nasdaq.com', 'investopedia': 'investopedia.com',
+  portafolio: 'portafolio.co', 'la república': 'larepublica.co', 'la republica': 'larepublica.co', 'el tiempo': 'eltiempo.com', 'valora analitik': 'valoraanalitik.com',
+  semana: 'semana.com', 'el espectador': 'elespectador.com', 'el colombiano': 'elcolombiano.com', infobae: 'infobae.com', 'el país': 'elpais.com', 'el pais': 'elpais.com',
+  'dinero': 'semana.com', 'forbes colombia': 'forbes.co', 'caracol radio': 'caracol.com.co', 'blu radio': 'bluradio.com', 'rcn radio': 'rcnradio.com', 'noticias rcn': 'noticiasrcn.com'
+};
+function srcHost(n) {
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  if (n.srcUrl) { const h = host(n.srcUrl); if (h) return h; }
+  const k = String(n.source || '').trim().toLowerCase();
+  if (SRC_DOM[k]) return SRC_DOM[k];
+  const h = n.url ? host(n.url) : '';
+  return h && !/finnhub|news\.google|google\.com/.test(h) ? h : '';
+}
+function srcIcon(n) {
+  const h = srcHost(n), ini = (String(n.source || '?').trim().match(/[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/) || ['?'])[0].toUpperCase();
+  return `<span class="nw-ic" data-i="${esc(ini)}" aria-hidden="true">${h ? `<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&amp;sz=64" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`;
+}
+function newsItem(n) {
+  const tags = n.tags || tagNews(n);
+  const inner = `${srcIcon(n)}<span class="nw-b"><span class="nw-m"><span>${esc(n.source)}</span><span>${relTime(n.t)}</span></span><span class="nw-t">${esc(n.title)}</span>${tags.length ? `<span class="nw-tags">${tags.map((t) => `<i>${esc(t)}</i>`).join('')}</span>` : ''}</span>`;
+  return n.url ? `<a class="nw" href="${esc(n.url)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="nw">${inner}</div>`;
+}
+// ---------- Pulso del día: cuán inusual es el movimiento de hoy (en desviaciones típicas) ----------
+const PULSO = [
+  ['spy', 'S&P 500'], ['qqq', 'Nasdaq 100'], ['ezu', 'Euro Stoxx 50'], ['ewj', 'Nikkei 225'], ['emxc', 'EM sin China'],
+  ['colo', 'Colombia (COLO)'], ['usdcop', 'Peso (COP)', true], ['dgs10', 'UST 10 años'], ['broad', 'Dólar amplio'],
+  ['brent', 'Brent'], ['gold', 'Oro'], ['btc', 'Bitcoin'], ['vix', 'VIX']
+];
+const TODAY_SRC = new Set(['live', 'fut', 'pre', 'est']);
+function dailyVol(s, rate, n = 60) {
+  if (!s || s.length < n + 2) return null;
+  const r = [];
+  for (let i = s.length - n; i < s.length; i++) {
+    const a = s[i - 1][1], b = s[i][1];
+    if (rate) r.push((b - a) * 100); else if (a > 0 && b > 0) r.push(Math.log(b / a) * 100);
+  }
+  const m = r.reduce((x, y) => x + y, 0) / r.length;
+  const v = Math.sqrt(r.reduce((x, y) => x + (y - m) * (y - m), 0) / (r.length - 1));
+  return v > 0 ? v : null;
+}
+// Movimiento de hoy de un instrumento medido en desviaciones típicas de su volatilidad diaria (60 sesiones).
+// inv: se invierte el signo (por ejemplo, el peso frente al dólar). Devuelve null si no hay dato de hoy.
+export function todayZ(c, id, inv = false) {
+  const Dc = c.D._close || c.D;
+  let move, vol, tone, unit = '%', today, href = `#activo-${id}`, how = '';
+  if (id === 'vix') {
+    const y = c.D.yf && c.D.yf['^VIX'];
+    const s = Dc.fred.VIXCLS;
+    if (!y || !isFinite(y.pct) || !s) return null;
+    today = new Date(y.t).toDateString() === new Date().toDateString();
+    move = y.pct; vol = dailyVol(s, false); tone = move > 0 ? 'neg' : move < 0 ? 'pos' : 'neu'; href = ''; how = 'en vivo';
+  } else {
+    const q = c.q(id);
+    if (!q || !isFinite(q.chg)) return null;
+    const it = inst(id), rate = it.unit === 'rate';
+    today = c.D.demo || TODAY_SRC.has(q.src) || (it.live && it.live.td);
+    move = rate ? q.chg * 100 : (inv ? -q.chg : q.chg);
+    unit = rate ? ' pb' : '%';
+    vol = dailyVol(retSeries(Dc, it), rate);
+    tone = inv ? (move > 0 ? 'pos' : move < 0 ? 'neg' : 'neu') : q.tone;
+    how = (q.srcLabel || '').toLowerCase();
+  }
+  return { id, move, vol, unit, tone, today, href, how, z: vol ? move / vol : null };
+}
+export function pulsoRows(c) {
+  const rows = [], stale = [];
+  for (const [id, label, inv] of PULSO) {
+    const m = todayZ(c, id, inv);
+    if (!m) continue;
+    if (!m.today) { stale.push(label); continue; }
+    if (!m.vol) continue;
+    rows.push({ id, label, href: m.href, move: m.move, unit: m.unit, z: m.z, vol: m.vol, tone: m.tone, how: m.how });
+  }
+  rows.sort((a, b) => b.z - a.z);
+  return { rows, stale };
+}
+function pulsoCard(c) {
+  const { rows, stale } = pulsoRows(c);
+  if (!rows.length) return '';
+  const MAX = 4;
+  const up = rows.filter((r) => r.tone === 'pos').length, big = rows.filter((r) => Math.abs(r.z) >= 2).length;
+  const fmtMove = (r) => `${fmtSigned(r.move, r.unit === ' pb' ? 0 : 2)}${r.unit}`;
+  const bar = (r) => {
+    const w = Math.min(Math.abs(r.z), MAX) / MAX * 50;
+    const pos = r.z >= 0;
+    const style = pos ? `left:50%;width:${w.toFixed(1)}%` : `right:50%;width:${w.toFixed(1)}%`;
+    return `<span class="pz-track" aria-hidden="true"><i class="pz-g g2n"></i><i class="pz-g g0"></i><i class="pz-g g2p"></i><b class="pz-bar ${pos ? 'r' : 'l'} t-${r.tone}" style="${style}"></b>${Math.abs(r.z) > MAX ? `<em class="pz-over ${pos ? 'r' : 'l'}">›</em>` : ''}</span>`;
+  };
+  const row = (r) => {
+    const aria = `${r.label}: ${fmtMove(r)} ${r.how}, ${fmtSigned(r.z, 1)} desviaciones típicas (volatilidad diaria habitual ${fmt(r.vol, r.unit === ' pb' ? 1 : 2)}${r.unit})`;
+    const inner = `<span class="pz-n">${esc(r.label)}</span>${bar(r)}<span class="pz-v"><b>${esc(fmtMove(r))}</b><small>${fmtSigned(r.z, 1)}σ</small></span>`;
+    return `<li>${r.href ? `<a class="pz-row" href="${r.href}" aria-label="${esc(aria)}" title="${esc(aria)}">${inner}</a>` : `<div class="pz-row" aria-label="${esc(aria)}" title="${esc(aria)}">${inner}</div>`}</li>`;
+  };
+  return `<section class="card" aria-labelledby="h-pz"><div class="card-h"><h2 id="h-pz">Pulso del día</h2><span class="badge">${up} de ${rows.length} a favor · ${big} inusuales</span></div>
+<p class="note pre">Movimiento de hoy frente a la volatilidad diaria habitual (60 sesiones): la barra mide cuántas desviaciones típicas (σ) se movió. Las líneas tenues marcan ±2σ: más allá, el movimiento es inusual.</p>
+<ul class="pz">${rows.map(row).join('')}</ul>
+<div class="pz-axis" aria-hidden="true"><span></span><span class="pz-ticks"><i style="left:0">−4σ</i><i style="left:50%">0</i><i style="left:100%">+4σ</i></span><span></span></div>
+<div class="legend"><span><i class="sw1 t-pos"></i>A favor del activo (para tasas y VIX, cuando bajan)</span><span><i class="sw1 t-neg"></i>En contra</span></div>
+${stale.length ? `<p class="note">Sin movimiento de hoy todavía: ${esc(stale.join(', '))}.</p>` : ''}</section>`;
+}
+
+export function viewHome(c) {
+  // Orden pensado para el iPad (filas parejas); en el celular, CSS reordena en una sola columna.
+  return `${banner(c)}${sinceStrip(c)}${ticker(c)}${lecturaStrip(c)}${alertStrip(c)}<div class="home-grid">
+<div class="hm-s s-bru">${brujulaCard(c)}</div>
+<div class="hm-s s-ins">${instCard(c, 'tendencia')}${instCard(c, 'valoracion')}</div>
+<div class="hm-s s-pul">${pulsoCard(c)}</div>
+<div class="hm-s s-ros">${mapaCard(c)}</div>
+<div class="hm-s s-reg">${regionesCard(c)}</div>
+<div class="hm-s s-mot">${motoresCard(c)}</div>
+<div class="hm-s s-mer">${mercadosCard(c)}</div></div>
+<div class="inrow rep-go"><a class="btn sm ghost" href="#reporte">Reporte en PDF</a></div>
+<p class="foot">Datos: FRED, Finnhub, Twelve Data, Yahoo Finance, datos.gov.co, Google Noticias y, en Valoración, FactSet, MSCI, Banco de la República, BCE, Bundesbank, Tesoro de EE.UU. y BIS (proceso diario propio${valAge(c) ? `, actualizado ${esc(valAge(c).txt)}` : ''}). Información de mercado, no recomendación de inversión.</p>`;
+}
+
+// ---------- Mercados ----------
+const MK_TABS = [['activos', 'Activos'], ['calendario', 'Calendario'], ['tasas', 'Tasas esperadas']];
+export function viewMarkets(c) {
+  const mk = MK_TABS.some(([v]) => v === c.S.mk) ? c.S.mk : 'activos';
+  const tabs = `<div class="seg mk" role="group" aria-label="Sección de Mercados">${MK_TABS.map(([v, t]) => `<button type="button" data-act="mk" data-v="${v}" aria-pressed="${v === mk}">${esc(t)}</button>`).join('')}</div>`;
+  if (mk === 'calendario') return `<h1 class="page-h">Mercados</h1>${tabs}${calendarCard(c, c.S.calReg || 'todas')}`;
+  if (mk === 'tasas') return `<h1 class="page-h">Mercados</h1>${tabs}${wirpCard(c, c.S.wirpH || 'us')}`;
+  const ids = tilesFor(c.ui.cls);
+  return `<h1 class="page-h">Mercados</h1>${tabs}${chips(c.ui.cls)}
+<ul class="rows">${ids.map((id) => {
+    const q = c.q(id);
+    return `<li><a class="row" href="#activo-${id}"><span class="row-n"><b>${esc(q.it.name)}</b><small>${esc(q.it.sub)} · ${esc(asOfText(q))}</small></span>${spark(q.spark, q.tone, 64, 26)}<span class="row-v"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}</span></span></a></li>`;
+  }).join('')}</ul><p class="foot">S&amp;P 500 y Nasdaq 100: índice durante la sesión de Nueva York y futuro E-mini fuera de ella. Euro Stoxx 50 y Nikkei 225: índice local. China, Emergentes, Latinoamérica y Colombia: ETF de EE.UU., con precio de preapertura desde las 4:00 de Nueva York. Fuentes: Yahoo Finance y Finnhub.</p>`;
+}
+
+// ---------- Riesgo ----------
+function compCard(c, kind) {
+  const V = vOf(c, kind), K = KIND[kind];
+  if (!V || V.value == null) return `<section class="card"><div class="card-h"><h2 class="h-icon">${KICON[kind]}${K.title}</h2></div>${kind === 'valoracion' ? valSel(c) + valEmpty(c, V) : '<p class="muted">Sin datos suficientes.</p>'}</section>`;
+  return `<section class="card"><div class="card-h"><h2 class="h-icon">${KICON[kind]}${K.title}</h2><button type="button" class="badge" data-act="pillar" data-v="${kind}" aria-label="${esc(K.title)}: ${fmt(V.value, 0)}, ${esc(V.zone)}. Ver detalle">${fmt(V.value, 0)} · ${esc(V.zone)}</button></div>
+<p class="note pre">${esc(K.q)} ${V.horizon === 'dia' ? 'Valor de hoy' : esc(cap(perText(V.horizon, V).now))}.</p>${kind === 'valoracion' ? valSel(c) : ''}<ul class="cms">${compRows(V, kind)}</ul>${V.note ? `<p class="note">${esc(V.note)}</p>` : ''}</section>`;
+}
+export function viewRisk(c) {
+  return `<h1 class="page-h">Riesgo<small>${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))}</small></h1>${scopeChips(c)}${hzSeg(c, 'riesgo')}
+${mapaCard(c, true)}${regimeCard(regimeOf(c.D.ret))}<div class="risk-g">${compCard(c, 'apetito')}${compCard(c, 'tendencia')}${compCard(c, 'valoracion')}</div>
+<section class="card"><div class="card-h"><h2>Cómo se calcula</h2></div>${methodHTML()}</section>`;
+}
+
+// ---------- Noticias ----------
+export function viewNews(c) {
+  const st = c.D.status.gnews && c.D.status.gnews.state === 'ok' ? c.D.status.gnews : c.D.status.news;
+  const list = rankedNews(c.D, c.S, 40);
+  return `<h1 class="page-h">Noticias</h1>${list.length ? `<div class="news big">${list.map(newsItem).join('')}</div>` : `<p class="muted">${st.state === 'error' ? 'No se pudieron cargar: ' + esc(st.msg) : 'Cargando…'}</p>`}
+<p class="foot">Ordenadas por relevancia: portada de negocios de Google Noticias, búsqueda de mercados en español y Finnhub; suben las que tocan los temas que más se mueven hoy. Los temas se detectan por palabras clave.</p>`;
+}
+
+// ---------- Detalle de un activo ----------
+const RANGES = [['1M', 31], ['3M', 92], ['6M', 183], ['1A', 366], ['3A', 1100], ['10A', 3660]];
+export function viewAsset(c, id, range) {
+  const it = inst(id);
+  if (!it) return `<p class="muted">Activo no encontrado.</p>`;
+  const q = c.q(id);
+  const s = c.hist(it);
+  const rate = it.unit === 'rate' || it.unit === 'spread';
+  const k = (x) => (x == null ? '—' : rate ? `${fmtSigned(x * 100, 0)} pb` : `${fmtSigned(x * 100, 2)}%`);
+  const ch = (d) => (rate ? diffSince(s, d) : changeSince(s, d));
+  const mm = s && s.length >= 200 ? valAt(s) / sma(s, 200) - 1 : null;
+  // Percentil sobre 10 años (o la historia disponible, p. ej. 3 años en los spreads ICE).
+  const yrs = s && s.length > 1 ? Math.max(1, Math.min(10, Math.round((Date.parse(s[s.length - 1][0]) - Date.parse(s[0][0])) / 3.156e10))) : 10;
+  const p3 = s ? percentile(s, 0, yrs) : null;
+  const vol = s && !rate ? volPercentile(s, 0, yrs) : null;
+  const yr = s ? minMaxSince(s, 365) : null;
+  const ytd = s ? ytdChange(s, rate) : null;
+  const fv = (v) => (it.unit === 'spread' ? fmt(v * 100, 0) + ' pb' : it.unit === 'rate' ? fmt(v, 2) + '%' : fmt(v, it.dec != null ? it.dec : 2));
+  const stats = [
+    ['Var. 1 semana', s ? k(ch(7)) : '—'], ['Var. 1 mes', s ? k(ch(30)) : '—'], ['Var. en el año', s ? k(ytd) : '—'], ['Var. 1 año', s ? k(ch(365)) : '—'],
+    ['Distancia a MM200', mm == null ? '—' : `${fmtSigned(mm * 100, 1)}%`], [`Percentil ${yrs} años`, p3 == null ? '—' : fmt(p3, 0)],
+    ['Volatilidad 21 días', vol ? `${fmt(vol.vol, 1)}% (pctl. ${fmt(vol.pct, 0)})` : '—'], ['Rango 52 semanas', yr ? `${fv(yr.lo)} – ${fv(yr.hi)}` : '—']
+  ];
+  const yfTxt = it.yf ? (it.yf.fut ? `Yahoo Finance (índice ${it.yf.cash} en sesión; futuro ${it.yf.futName || it.yf.fut} fuera de ella)` : it.yf.etf ? 'Yahoo Finance (preapertura)' : `Yahoo Finance (${it.yf.cash})`) : '';
+  const src = it.hist && it.hist.val ? 'Banco de la República (SUAMECA), vía el proceso diario de datos de la app' : [yfTxt, it.live ? (it.live.fh ? 'Finnhub en vivo' : 'Twelve Data en vivo') : '', it.hist ? (it.hist.fred ? `historia FRED (${it.hist.fred})` : it.hist.td ? 'historia Twelve Data' : it.hist.yf ? 'historia Yahoo Finance' : 'TRM datos.gov.co') : ''].filter(Boolean).join(' · ');
+  return `<div class="det-h"><a class="back" href="#mercados">${I.back}Mercados</a></div>
+<h1 class="page-h">${esc(it.name)}<small>${esc(it.sub)}</small></h1>
+<div class="det-px"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}<small>${esc(asOfText(q))}</small></span></div>
+${q.src === 'fut' ? `<p class="note pre">Bolsa de Nueva York cerrada: precio del futuro ${esc(it.yf.futName || '')} y su variación frente a la liquidación anterior. El gráfico muestra el índice al cierre.</p>` : q.src === 'pre' ? '<p class="note pre">Preapertura: último precio negociado desde las 4:00 de Nueva York frente al cierre anterior. El gráfico muestra cierres diarios.</p>' : ''}
+${it.manual ? '' : `${seg('range', RANGES.map((r) => [r[0], r[0]]), range, 'Rango del gráfico')}
+<div class="fig" data-chart="asset" data-id="${id}" data-range="${range}"></div>
+<div class="legend left"><span><i class="ln"></i>${esc(it.name)}</span><span><i class="ln ma"></i>Media móvil 200 días</span></div>`}
+<dl class="stats">${stats.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
+<p class="foot">Fuente: ${esc(src)}.</p>`;
+}
+export const RANGE_DAYS = Object.fromEntries(RANGES);
+
+// ---------- Metodología ----------
+export function methodHTML() {
+  return `<div class="method">
+<p><b>Una sola vara para todo.</b> Cada indicador se mide cada día como <b>percentil de sus últimos 5 años</b>: 0 es el nivel más bajo del período y 100 el más alto. Cinco años reflejan mejor el régimen actual de tasas e inflación; en Valoración puedes cambiar la ventana a 1, 3 o 10 años. Los spreads de crédito ICE de FRED solo traen 3 años de historia; en ellos el percentil es sobre esos 3 años y se indica en cada componente.</p>
+<p><b>Horizontes.</b> <b>Día</b> = el valor de hoy. <b>Semana</b>, <b>Mes</b>, <b>YTD</b> y <b>Desde</b> = el <b>promedio de los valores diarios</b> del período: 5 sesiones, 21 sesiones, desde el 1 de enero o desde la fecha que elijas. El cambio compara ese promedio con el del período anterior de igual duración (en Día, con la sesión anterior). Así, la semana no depende de un solo día de referencia.</p>
+<p><b>Cuatro instrumentos, cuatro preguntas distintas.</b></p>
+<p><b>Brújula · Apetito por riesgo</b>: ¿qué tan dispuesto está el mercado a asumir riesgo? Es 100 menos el promedio del percentil de los indicadores de aversión (volatilidad, spreads de crédito y monedas refugio). Zonas: 0–20 aversión extrema, 20–40 aversión, 40–60 neutral, 60–80 apetito, 80–100 euforia.</p>
+<p><b>Tendencia</b>: ¿los precios suben o bajan de forma sostenida? Percentil de la distancia de cada índice a sus medias móviles de 50 y 200 días (promedio de ambas). Más de 60, alcista; menos de 40, bajista.</p>
+<p><b>Valoración</b>: ¿qué tan caros están los activos? Cada región suma tres tercios, cada uno como percentil de la ventana elegida (5 años por defecto): <b>acciones</b> por P/U adelantado a 12 meses (EE.UU.: S&amp;P 500 con FactSet, semanal; zona euro, China y emergentes sin China: fichas mensuales de MSCI; Colombia: COLCAP con el estimado de analistas de cada empresa para el año fiscal, con historia desde el 27 de noviembre de 2026); entre datos publicados, el P/U se mueve a diario con el precio. <b>Bono soberano a 10 años</b>, invertido (tasa baja = bono caro): Tesoro de EE.UU., Bund alemán, China, promedio encadenado de emergentes sin China y TES cero cupón del Banco de la República. <b>Moneda frente al dólar</b> (fuerte = cara): DXY, EUR/USD, USD/CNY, canasta de emergentes sin China y TRM; en versión nominal o real (ajustada por la inflación relativa frente a EE.UU.). <b>Global</b> promedia las regiones ponderadas por capitalización bursátil (fichas MSCI). Con el selector <b>Agregada · Acciones · Bonos · Moneda</b> puedes ver los tres tercios juntos o cada activo por separado. Los datos los arma cada día un proceso automático propio con fuentes públicas.</p>
+<p><b>Mapa de riesgos</b>: ¿dónde se acumulan los riesgos? Tasas largas, curva 2-10 (invertida: más plana = más riesgo), inflación esperada a 10 años, estrés financiero de St. Louis, Brent y dólar frente a emergentes; en Colombia, también el peso. Dos vistas de los mismos focos. <b>Matriz</b>: cada punto muestra su nivel y su cambio; alto y subiendo = <b>alerta</b>; bajo y subiendo = <b>vigilar</b>; alto y cediendo = <b>alivio</b>; bajo y cediendo = <b>calma</b>. Los colores marcan el riesgo: rojo = alto (alerta), ámbar = moderado (vigilar o alivio), verde = bajo (calma). <b>Telaraña</b>: un eje por foco, hacia afuera más riesgo; el área llena es el nivel de hoy y la línea punteada, el de la fecha con la que eliges comparar (hace 1 semana, 1 mes, 3 meses, 1 año u otra fecha). Si el área crece, el riesgo se está extendiendo; si se estira hacia un eje, se está concentrando ahí.</p>
+<p><b>Componentes por región</b> (Brújula / Tendencia). <b>Global</b>: VIX, spread corporativo Baa (Moody's, historia desde 1986), HY emergente y dólar amplio / S&amp;P 500, Nasdaq 100, Euro Stoxx 50, Nikkei 225 y EEM. <b>EE.UU.</b>: VIX, Baa y HY de EE.UU. / S&amp;P 500 y Nasdaq 100. <b>Zona euro</b>: volatilidad de EZU, HY en euros, euro frente al dólar y VIX / Euro Stoxx 50 y EZU. <b>China</b>: volatilidad de MCHI, crédito corporativo de Asia y yuan / MCHI y Hang Seng. <b>Emergentes sin China</b>: volatilidad de EMXC, HY emergente y monedas emergentes sin China / EMXC e ILF. <b>Colombia</b>: volatilidad y desvío del peso, HY emergente y volatilidad de COLO / COLO y el peso (invertido).</p>
+<p class="muted">Volatilidades realizadas: 21 sesiones, anualizadas. Monedas: desvío frente a su promedio de 1 año (el nivel del dólar o de la TRM cambia con los años; el desvío no). Información de mercado, no recomendación de inversión.</p></div>`;
+}
+
+const EXPL = {
+  apetito: 'Cada componente mide aversión: su nivel se ubica como percentil de sus últimos 5 años (100 = el más alto). La Brújula es 100 menos el promedio: 100 = calma total, 0 = pánico. Las barras ya están orientadas así: más larga = más apetito.',
+  tendencia: 'Para cada índice se mide la distancia a sus medias de 50 y 200 días y se ubica como percentil de 5 años; el puntaje es el promedio. 50 = tendencia habitual; más de 60, alcista; menos de 40, bajista.',
+  valoracion: 'Puntaje alto = activos caros frente a su historia. Cada región suma tres tercios: acciones (P/U adelantado; en Colombia, P/U del COLCAP con estimados por empresa), bono soberano a 10 años (tasa baja = bono caro) y moneda frente al dólar (fuerte = cara; en EE.UU., el DXY). Cada uno es el percentil de la ventana elegida; con el selector de activo ves la agregada o cada tercio por separado. Global pondera las regiones por capitalización bursátil.',
+  riesgo: 'Cada foco es el percentil de su nivel frente a 5 años (100 = el más alto). La curva entra invertida (más aplanada o invertida = más riesgo); las monedas, como desvío frente a su promedio de 1 año.'
+};
+export function pillarSheet(c, kind) {
+  const V = vOf(c, kind), K = KIND[kind];
+  if (!V || V.value == null) return kind === 'valoracion' ? `<h2>${esc(K.title)}</h2>${valSel(c)}${valEmpty(c, V)}` : '<p class="muted">Sin datos suficientes.</p>';
+  const Ik = iOf(c, kind);
+  const cells = HORIZONS.map(([h, t]) => {
+    const H = Ik.byH[h];
+    const v = H && H.value != null ? Math.round(H.value) : null;
+    const d = H && H.delta != null ? H.delta : null;
+    return `<div class="sh-c${h === c.ui.hz ? ' on' : ''}"><span>${esc(t)}</span><b>${v == null ? '—' : v}</b><small class="t-${dTone(kind, d)}">${d == null ? '' : `${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)}`}</small></div>`;
+  }).join('');
+  const vp = kind === 'valoracion' ? valPart(c.S) : 'all';
+  return `<h2>${esc(K.title)}${vp !== 'all' ? ` · ${esc(PART_NAME[vp])}` : ''}${K.sub ? ` · ${esc(K.sub)}` : ''} · ${esc(V.scopeName)}</h2>
+<p class="muted">${esc(K.q)}</p>
+<div class="sh-big"><b class="${kind === 'riesgo' ? 'r-' + riskTone(V.value) : 'z' + zIdx(V.value)}">${Math.round(V.value)}</b><span><strong>${esc(kind === 'riesgo' ? zoneFor('riesgo', V.value) : V.zone)}</strong><small>${esc(cap(perText(V.horizon, V).now))} · ${esc(deltaTxt(V))}</small></span></div>
+<div class="sh-hz" aria-label="Valor por horizonte (cambio frente al período anterior)">${cells}</div>
+${kind === 'valoracion' ? valSel(c) : ''}
+<div class="fig sm" data-chart="inst" data-kind="${chartKind(kind)}"></div>
+<h3 class="lec-h">Componentes · ${esc(perText(V.horizon, V).now)}</h3><ul class="cms">${compRows(V, kind)}</ul>
+${kind === 'valoracion' && V.scope !== 'global' ? valHist(c, V) : ''}
+<p class="muted sm">${esc(EXPL[kind])}${V.note ? ' ' + esc(V.note) : ''}</p>`;
+}
+// Selectores de Valoración: ventana del percentil y moneda nominal o real.
+function valSel(c) {
+  const vp = valPart(c.S);
+  return `<div class="valsel"><span class="lab">Activo</span>${seg('valpart', VAL_PARTS, vp, 'Valoración por activo')}
+<span class="lab">Ventana</span>${seg('valyears', VAL_YEARS.map((y) => [String(y), y === 1 ? '1 año' : `${y} años`]), String(valYears(c.S)), 'Ventana del percentil')}
+${vp === 'all' || vp === 'fx' ? `<span class="lab">Moneda</span>${seg('valfx', [['nominal', 'Nominal'], ['real', 'Real']], valFx(c.S), 'Moneda nominal o real')}` : ''}</div>`;
+}
+// Historia de cada componente en la ventana elegida (nivel, no percentil).
+function valHist(c, V) {
+  const y = valYears(c.S);
+  return `<h3 class="lec-h">Historia de ${y} ${y === 1 ? 'año' : 'años'}</h3>${V.comps.map((x) => {
+    const n = x.now || {};
+    const obs = x.obs && x.obs.length ? ` · último dato publicado: ${fmtVal(x, x.obs[x.obs.length - 1][1])} (${fmtDate(x.obs[x.obs.length - 1][0], 'short')})` : '';
+    const pct = n.pct != null ? `pctl. ${fmt(n.pct, 0)}` : n.building ? 'en construcción' : '';
+    return `<div class="vc"><div class="vc-h"><b>${esc(x.name)}</b><span>${esc(fmtVal(x, n.raw))}${pct ? ' · ' + esc(pct) : ''}</span></div>
+<div class="fig sm" data-chart="valcomp" data-key="${esc(x.key)}"></div><p class="note">${esc(((x.src || '') + obs).replace(/\.$/, ''))}.</p></div>`;
+  }).join('')}`;
+}
+
+// ---------- Ajustes ----------
+function voiceCard(S) {
+  const list = spanishVoices();
+  const cur = pickVoice(S.voice);
+  const opts = list.length ? list.map((v) => `<option value="${esc(v.voiceURI)}"${cur && cur.voiceURI === v.voiceURI ? ' selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')
+    : `<option value="">${typeof speechSynthesis !== 'undefined' && speechSynthesis.getVoices().length ? 'No hay voces en español instaladas: se usará la del sistema' : 'Voz del sistema (cargando la lista…)'}</option>`;
+  return `<section class="card"><div class="card-h"><h2>Voz de «Escuchar»</h2></div>
+<p class="note pre">Si suena robótica, en iPhone o iPad descarga una voz «Mejorada» o «Premium» (por ejemplo, Paulina, de México) en Ajustes del sistema › Accesibilidad › Contenido leído › Voces › Español, y elígela aquí.</p>
+<div class="field"><label for="voice-sel">Voz del teléfono</label><div class="inrow"><select id="voice-sel">${opts}</select></div></div>
+<div class="inrow"><button type="button" class="btn sm ghost" data-act="test-voice">Probar</button></div>
+<div class="toggle"><span><b>Velocidad</b><small>Ritmo de la lectura</small></span>${seg('rate', [['0.92', 'Pausada'], ['1', 'Normal'], ['1.08', 'Ágil']], String(+S.rate || 1), 'Velocidad de la voz')}</div></section>`;
+}
+function stateText(st) {
+  if (!st) return '';
+  if (st.state === 'ok') return `<span class="st ok">${I.ok}Conectado${st.partial ? ' (parcial)' : ''}</span>`;
+  if (st.state === 'error') return `<span class="st err">${I.oct}${esc(st.msg)}</span>`;
+  if (st.state === 'loading') return `<span class="st">Cargando${st.step ? ' ' + esc(st.step) : ''}…</span>`;
+  if (st.state === 'missing') return '<span class="st">Sin clave</span>';
+  if (st.state === 'demo') return '<span class="st">Demostración</span>';
+  return '';
+}
+function keyField(id, label, help, link, value, st) {
+  return `<div class="field"><label for="k-${id}">${label}</label>
+<div class="inrow"><input id="k-${id}" name="${id}" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(value)}" placeholder="Pega tu clave">
+<button type="button" class="btn sm ghost" data-act="test-key" data-v="${id}">Probar</button></div>
+<p class="help">${help} <a href="${link}" target="_blank" rel="noopener">Crear clave gratuita${I.ext}</a></p><p class="help" id="t-${id}">${stateText(st)}</p></div>`;
+}
+function numField(id, label, value, step = '0.01') {
+  return `<div class="field half"><label for="m-${id}">${label}</label><input id="m-${id}" name="${id}" type="number" inputmode="decimal" step="${step}" value="${esc(value)}"></div>`;
+}
+export function viewSettings(c) {
+  const S = c.S, st = c.D.status;
+  return `<h1 class="page-h">Ajustes</h1>
+<section class="card"><div class="card-h"><h2>Conexiones</h2></div>
+<p class="note pre">Las claves se guardan solo en este dispositivo. En iPhone, ingrésalas dentro de la app ya instalada.</p>
+<form id="f-keys" class="form">
+${keyField('fred', 'FRED (Fed de St. Louis)', 'VIX, spreads, tasas, dólar, petróleo e índices.', KEY_LINKS.fred, S.keys.fred, st.fred)}
+${keyField('finnhub', 'Finnhub', 'Cotizaciones en vivo de ETF y noticias.', KEY_LINKS.finnhub, S.keys.finnhub, st.fh)}
+${keyField('twelvedata', 'Twelve Data', 'Divisas y cripto en vivo, e historia de ETF (8 consultas/min).', KEY_LINKS.twelvedata, S.keys.twelvedata, st.td)}
+<button type="submit" class="btn">Guardar y actualizar</button></form></section>
+<section class="card"><div class="card-h"><h2>Datos de Valoración</h2>${stateText(st.val)}</div>
+<p class="note pre">Los arma cada día un proceso automático en GitHub con fuentes públicas (FactSet, MSCI, Banco de la República, BCE, Bundesbank, Tesoro de EE.UU., BIS y otras); no necesitan claves ni datos manuales.${c.D.val && c.D.val.generado ? ` Última actualización del proceso: ${esc(fmtDate(c.D.val.generado.slice(0, 10)))}.` : ''}</p></section>
+${alertsCard(c)}
+<section class="card"><div class="card-h"><h2>Preferencias</h2></div>
+<div class="toggle"><span><b>Colores accesibles</b><small>Azul/naranja en lugar de verde/rojo</small></span>${seg('cvd', [['0', 'Verde/Rojo'], ['1', 'Azul/Naranja']], S.cvd ? '1' : '0', 'Paleta de variaciones')}</div>
+<div class="toggle"><span><b>Actualización automática</b><small>Cada minuto, con la app abierta</small></span>${seg('auto', [['1', 'Sí'], ['0', 'No']], S.autoRefresh ? '1' : '0', 'Actualización automática')}</div></section>
+${voiceCard(S)}
+<section class="card"><div class="card-h"><h2>Llevar la configuración a otro equipo</h2></div>
+<p class="note pre">Copia este código y pégalo en la app de tu otro dispositivo (incluye tus claves: no lo compartas).</p>
+<div class="inrow"><button type="button" class="btn sm ghost" data-act="export">Copiar configuración</button><button type="button" class="btn sm ghost" data-act="import">Pegar configuración</button></div>
+<textarea id="cfg-io" rows="3" aria-label="Código de configuración" placeholder="El código aparece aquí; o pega uno y toca «Pegar configuración»."></textarea><p class="help" id="cfg-msg"></p></section>
+<section class="card"><div class="card-h"><h2>Instalar en el celular</h2><button type="button" class="link" data-act="wel-show">Ver la bienvenida</button></div><div class="method">
+<p><b>iPhone o iPad:</b> abre la dirección en Safari, toca Compartir y luego «Agregar a inicio». Abre la app desde el ícono y conecta tus claves aquí.</p>
+<p><b>Android:</b> abre la dirección en Chrome, menú ⋮ y «Instalar app» o «Agregar a la pantalla principal».</p></div></section>
+<section class="card"><div class="card-h"><h2>Metodología</h2></div>${methodHTML()}</section>
+<div class="inrow"><button type="button" class="btn sm ghost" data-act="clear-cache">Borrar datos en caché</button></div>
+<p class="foot">Brújula de Mercado v${VERSION}. Información de mercado, no recomendación de inversión.</p>`;
+}
+
+// ---------- Alertas de riesgo (VIX y volatilidad) ----------
+export function alertStrip(c) {
+  const A = c.D.alr;
+  if (!A || !A.mensajes || !A.mensajes.length) return '';
+  const age = (Date.now() - Date.parse(A.generado)) / 36e5;
+  if (age > 30) return '';
+  return `<a class="alr t-${A.estado}" href="#riesgo"><span class="alr-i" aria-hidden="true">${I.alert}</span><span><b>${A.estado === 'alerta' ? 'Alerta de volatilidad' : 'Para vigilar'}</b> ${esc(A.mensajes.join(' '))}</span></a>`;
+}
+function alertsCard(c) {
+  const A = c.D.alr, U = (A && A.umbral) || { vigilar: 20, alerta: 30, salto: 4, pctl_vol: 80 };
+  const can = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const standalone = typeof window !== 'undefined' && (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || navigator.standalone);
+  const perm = can ? Notification.permission : 'unsupported';
+  const reg = A && A.registro && A.registro.length ? `<ul class="alr-log">${A.registro.slice(0, 5).map((r) => `<li><small>${esc(new Date(r.fecha).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</small> ${esc(r.mensajes.join(' '))}</li>`).join('')}</ul>` : '<p class="note">Sin alertas recientes.</p>';
+  return `<section class="card"><div class="card-h"><h2>Alertas de riesgo</h2>${A ? `<span class="badge t-${A.estado === 'calma' ? 'pos' : 'neg'}">VIX ${fmt(A.vix, 1)}</span>` : ''}</div>
+<p class="note pre">Se revisan cada hora de 8 a. m. a 4 p. m. (Bogotá), de lunes a viernes; GitHub puede demorar la revisión hasta una hora. Umbrales: VIX ≥ ${fmt(U.vigilar, 0)} para vigilar y ≥ ${fmt(U.alerta, 0)} alerta; salto del VIX de ${fmt(U.salto, 0)} puntos o más en el día; volatilidad del S&amp;P 500 a 1 mes por encima del percentil ${fmt(U.pctl_vol, 0)} de 5 años.</p>
+${A ? `<p class="note pre">Hoy: ${esc(A.estado === 'calma' ? 'sin alertas' : A.mensajes.join(' '))}${A.vol_spx != null ? ` Volatilidad del S&amp;P 500 a 1 mes: ${fmt(A.vol_spx, 1)} % (percentil ${fmt(A.pctl_vol, 0)}).` : ''}</p>` : ''}
+${reg}
+<h3 class="pf-h3">Notificaciones en este teléfono</h3>
+${!can ? '<p class="note">Este navegador no admite notificaciones. En iPhone funcionan con la app agregada a la pantalla de inicio (iOS 16.4 o posterior).</p>'
+    : !standalone ? '<p class="note">Abre la app desde su ícono en la pantalla de inicio para activar las notificaciones.</p>'
+      : `<p class="note pre">${perm === 'granted' ? 'Permiso concedido.' : perm === 'denied' ? 'Las notificaciones están bloqueadas: actívalas en Ajustes del iPhone › Notificaciones › Brújula.' : 'Toca el botón y acepta el permiso.'} Luego copia el código y envíaselo a Leonardo (por ejemplo, por WhatsApp) para quedar en la lista de alertas.</p>
+<div class="inrow"><button type="button" class="btn sm" data-act="push-on">Activar y copiar código</button></div>
+<textarea id="push-io" rows="3" readonly aria-label="Código de suscripción" placeholder="Aquí aparece el código de suscripción."></textarea><p class="help" id="push-msg"></p>`}</section>`;
+}
+
+// ---------- Reporte en PDF (idea 2) ----------
+// Se arma con las mismas tarjetas de la app y se imprime con el navegador («Guardar como PDF» o Compartir › Guardar en Archivos).
+const REP_ENF = [['mercado', 'Mercado'], ['riesgo', 'Riesgo'], ['valoracion', 'Valoración'], ['completo', 'Completo']];
+const REP_VER = [['personal', 'Personal'], ['clientes', 'Para clientes']];
+const CMP_REP = '<svg class="rep-cmp" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="none" stroke="#D9B56C" stroke-width="1.5"/><path d="M16 3.6v2.4M16 26v2.4M3.6 16h2.4M26 16h2.4" stroke="#D9B56C" stroke-width="1.5" stroke-linecap="round"/><polygon points="23,9 17.84,17.84 14.16,14.16" fill="#D9B56C"/><polygon points="9,23 17.84,17.84 14.16,14.16" fill="#56657F"/><circle cx="16" cy="16" r="1.6" fill="#0B1322"/></svg>';
+const SPX_MINI = '<svg class="rep-spx" viewBox="41.6 226.1 65.6 65.6" aria-hidden="true">' + (typeof document !== 'undefined' && document.querySelector('.brand .spx') ? document.querySelector('.brand .spx').innerHTML : '') + '</svg>';
+export function viewReport(c) {
+  const enf = REP_ENF.some(([v]) => v === c.S.repEnf) ? c.S.repEnf : 'completo';
+  const ver = c.S.repVer === 'clientes' ? 'clientes' : 'personal';
+  const has = (x) => enf === 'completo' || enf === x;
+  const now = new Date();
+  const fecha = now.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ', ' + now.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+  const title = `Reporte de mercado · ${REP_ENF.find(([v]) => v === enf)[1]}`;
+  const parts = [];
+  if (has('mercado')) parts.push(`<h2 class="rep-h">Mercado</h2><section class="card rep-lec">${lecturaSheet(c)}</section>${brujulaCard(c)}${instCard(c, 'tendencia')}${mercadosCard(c)}${regionesCard(c)}`);
+  if (has('riesgo')) parts.push(`<h2 class="rep-h">Riesgo</h2>${mapaCard(c, true)}${regimeCard(regimeOf(c.D.ret))}${compCard(c, 'apetito')}`);
+  if (has('valoracion')) {
+    let w = '';
+    if (c.D.wirp) {
+      // La versión para clientes no incluye las expectativas de la Fed de Atlanta (su licencia es solo para uso no comercial).
+      const D2 = ver === 'clientes' ? { ...c.D, wirp: { ...c.D.wirp, regiones: Object.fromEntries(Object.entries(c.D.wirp.regiones).filter(([k]) => k !== 'us')) } } : c.D;
+      w = `<h3 class="rep-h3">Tasas que descuenta el mercado</h3>${wirpCard({ ...c, D: D2 }, '')}`;
+    }
+    parts.push(`<h2 class="rep-h">Valoración</h2>${instCard(c, 'valoracion')}${compCard(c, 'valoracion')}${w}`);
+  }
+  if (enf === 'completo' && c.D.ret) { const cfg = pfCfg(c.D, c.S); parts.push(`<h2 class="rep-h">Portafolio</h2>${compCardPf(c, cfg)}${retCard(c, cfg)}`); }
+  const legal = ver === 'clientes' ? '<p class="rep-legal">Este documento contiene información de mercado con fines informativos. No constituye una recomendación, oferta ni asesoría de inversión. Las cifras provienen de fuentes públicas consideradas confiables, pero pueden contener errores o cambiar sin previo aviso. Rentabilidades pasadas no garantizan rentabilidades futuras.</p>' : '';
+  return `<div class="rep-cfg no-print"><h1 class="page-h">Reporte en PDF</h1>
+<div class="field"><label>Énfasis</label>${seg('rep-enf', REP_ENF, enf, 'Énfasis del reporte')}</div>
+<div class="field"><label>Versión</label>${seg('rep-ver', REP_VER, ver, 'Versión del reporte')}</div>
+<p class="note pre">Región y horizonte: los que tienes elegidos (${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))}). En iPhone: toca «Generar PDF», luego el ícono de Compartir del cuadro de impresión y «Guardar en Archivos».</p>
+<div class="inrow"><button type="button" class="btn" data-act="rep-print">Generar PDF</button><a class="btn sm ghost" href="#inicio">Volver</a></div></div>
+<article class="report rep-${ver}">
+<header class="rep-top">${ver === 'clientes' ? `<div class="rep-brand">${SPX_MINI}<span><b>Spectrum</b><small>Gestión patrimonial</small></span></div>` : ''}<div class="rep-tt">${CMP_REP}<div><h1>${esc(title)}</h1><p>${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))} · ${esc(fecha)}</p></div></div></header>
+${parts.join('')}
+<footer class="rep-foot"><p>Brújula de Mercado. Fuentes: FRED, Yahoo Finance, Finnhub, Twelve Data, FactSet, MSCI, Banco de la República, BCE, BIS, CNBC y otras fuentes públicas${ver === 'personal' && has('valoracion') ? '; expectativas de la Fed: Federal Reserve Bank of Atlanta, Market Probability Tracker' : ''}.</p>${legal}</footer></article>`;
+}
+
+// ---------- Bienvenida (idea 12 de la v4): se muestra una vez; se puede volver a ver desde Ajustes ----------
+export function welcomeSheet(c, returning = false) {
+  const standalone = typeof window !== 'undefined' && ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
+  const step = (n, t, body) => `<li class="wl-s"><span class="wl-n">${n}</span><span class="wl-b"><b>${t}</b>${body}</span></li>`;
+  const news = returning ? `<h3 class="lec-h">Novedades de la versión 4.0</h3><ul class="wl-new">
+<li><b>El mercado hoy</b> (antes «Lectura del día») con el tono del día: Risk on o Risk off, y su intensidad.</li>
+<li><b>Portafolio</b> en cuatro vistas; en el mapa de eficiencia, la gráfica y los controles caben en una sola pantalla.</li>
+<li><b>Nivel de riesgo</b> del portafolio y del benchmark con la escala SRRI (conservador, moderado, agresivo).</li>
+<li>Ícono de cada medio en Noticias y la brújula de vuelta en el encabezado.</li></ul>` : '';
+  return `<div class="wl"><div class="wl-h">${CMP_REP.replace('rep-cmp', 'wl-cmp')}<div><h2>Bienvenido a Brújula de Mercado</h2><p class="muted">El estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.</p></div></div>
+${news}<h3 class="lec-h">${returning ? 'Para empezar (por si acaso)' : 'Para empezar'}</h3><ol class="wl-steps">
+${step(1, 'Instala la app', standalone ? '<small>Listo: ya la abriste desde su ícono.</small>' : '<small>iPhone o iPad: en Safari toca Compartir y luego «Agregar a inicio», y ábrela desde ese ícono. Android: en Chrome, menú ⋮ › «Instalar app».</small>')}
+${step(2, 'Conecta los datos', '<small>En Ajustes › Conexiones escribe tus claves gratuitas de FRED, Finnhub y Twelve Data (cada una tiene su enlace para crearla). Sin claves, la app muestra un modo de demostración.</small>')}
+${step(3, 'Activa las alertas (opcional)', '<small>En Ajustes › Alertas de riesgo toca «Activar y copiar código» y envíale el código a Leonardo. Así te llegan los avisos de volatilidad.</small>')}
+${step(4, 'Elige tu región y escucha', '<small>En Inicio elige la región en el mapa. Toca «Escuchar» en El mercado hoy para oír el resumen del día.</small>')}
+</ol><div class="btn-row"><a class="btn sm ghost" href="#ajustes" data-act="wel-ok">Ir a Ajustes</a><button type="button" class="btn sm" data-act="wel-ok">Empezar</button></div>
+<p class="note">Información de mercado y herramienta de análisis; no es una recomendación de inversión.</p></div>`;
+}
