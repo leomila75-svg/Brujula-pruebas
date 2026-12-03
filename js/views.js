@@ -407,6 +407,7 @@ const SRC_DOM = {
 };
 function srcHost(n) {
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  if (n.dom) return n.dom;
   if (n.srcUrl) { const h = host(n.srcUrl); if (h) return h; }
   const k = String(n.source || '').trim().toLowerCase();
   if (SRC_DOM[k]) return SRC_DOM[k];
@@ -415,7 +416,9 @@ function srcHost(n) {
 }
 function srcIcon(n) {
   const h = srcHost(n), ini = (String(n.source || '?').trim().match(/[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]/) || ['?'])[0].toUpperCase();
-  return `<span class="nw-ic" data-i="${esc(ini)}" aria-hidden="true">${h ? `<img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&amp;sz=64" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`;
+  const d = encodeURIComponent(h);
+  const alt = `https://icons.duckduckgo.com/ip3/${d}.ico`;
+  return `<span class="nw-ic" data-i="${esc(ini)}" aria-hidden="true">${h ? `<img src="https://www.google.com/s2/favicons?domain=${d}&amp;sz=128" alt="" loading="lazy" referrerpolicy="no-referrer" data-alt="${alt}" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=''}else{this.remove()}">` : ''}</span>`;
 }
 function newsItem(n) {
   const tags = n.tags || tagNews(n);

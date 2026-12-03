@@ -96,16 +96,16 @@ export function demoData() {
   };
   const now = Date.now();
   const news = [
-    { id: 1, t: now - 18 * 60e3, title: 'El Brent se mantiene por encima de US$110 por riesgo de oferta', summary: 'Titular de demostración: así se verán las noticias de Finnhub con sus temas detectados.', source: 'Demo', url: '' },
-    { id: 2, t: now - 52 * 60e3, title: 'Tecnológicas lideran el avance de Wall Street tras resultados de chips', summary: 'Titular de demostración.', source: 'Demo', url: '' },
-    { id: 3, t: now - 2 * 3600e3, title: 'Inflation data and Fed rate path keep Treasury yields near highs', summary: 'Demo headline: Finnhub publishes most news in English.', source: 'Demo', url: '' },
-    { id: 4, t: now - 3 * 3600e3, title: 'China stimulus hopes fade as property data disappoint', summary: 'Demo headline.', source: 'Demo', url: '' },
-    { id: 5, t: now - 5 * 3600e3, title: 'Bitcoin rebounds as crypto ETF inflows return', summary: 'Demo headline.', source: 'Demo', url: '' }
+    { id: 1, t: now - 18 * 60e3, title: 'El Brent se mantiene por encima de US$110 por riesgo de oferta', summary: 'Titular de demostración: así se verán las noticias de Finnhub con sus temas detectados.', source: 'Reuters (demo)', dom: 'reuters.com', url: '' },
+    { id: 2, t: now - 52 * 60e3, title: 'Tecnológicas lideran el avance de Wall Street tras resultados de chips', summary: 'Titular de demostración.', source: 'CNBC (demo)', dom: 'cnbc.com', url: '' },
+    { id: 3, t: now - 2 * 3600e3, title: 'Inflation data and Fed rate path keep Treasury yields near highs', summary: 'Demo headline: Finnhub publishes most news in English.', source: 'Bloomberg (demo)', dom: 'bloomberg.com', url: '' },
+    { id: 4, t: now - 3 * 3600e3, title: 'China stimulus hopes fade as property data disappoint', summary: 'Demo headline.', source: 'Financial Times (demo)', dom: 'ft.com', url: '' },
+    { id: 5, t: now - 5 * 3600e3, title: 'Bitcoin rebounds as crypto ETF inflows return', summary: 'Demo headline.', source: 'MarketWatch (demo)', dom: 'marketwatch.com', url: '' }
   ];
   const coNews = [
-    { id: 'c1', t: now - 40 * 60e3, title: 'Titular de demostración: el dólar abre la semana a la baja en Colombia', source: 'Demo', url: '' },
-    { id: 'c2', t: now - 3 * 3600e3, title: 'Titular de demostración: Hacienda adjudica TES en subasta', source: 'Demo', url: '' },
-    { id: 'c3', t: now - 6 * 3600e3, title: 'Titular de demostración: Ecopetrol y el precio del petróleo', source: 'Demo', url: '' }
+    { id: 'c1', t: now - 40 * 60e3, title: 'Titular de demostración: el dólar abre la semana a la baja en Colombia', source: 'La República (demo)', dom: 'larepublica.co', url: '' },
+    { id: 'c2', t: now - 3 * 3600e3, title: 'Titular de demostración: Hacienda adjudica TES en subasta', source: 'Portafolio (demo)', dom: 'portafolio.co', url: '' },
+    { id: 'c3', t: now - 6 * 3600e3, title: 'Titular de demostración: Ecopetrol y el precio del petróleo', source: 'Valora Analitik (demo)', dom: 'valoraanalitik.com', url: '' }
   ];
   const yfHist = { '^STOXX50E': zip(dates, geo(52, N, 4300, 6061.23, 0.009), 2), '^HSI': zip(dates, geo(53, N, 17000, 25800, 0.013), 2) };
   return { fred, tdHist, trm, fh, tdq, news, coNews, yf: {}, yfHist };
