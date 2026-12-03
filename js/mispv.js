@@ -3,7 +3,7 @@
 import { esc, fmt, fmtSigned, infoNote } from './util.js';
 import { riskGauge } from './charts.js';
 import * as P from './portafolio.js';
-import { PV, CLIENTE, pvModel, mixStats, clientReturn, unitReturn, cashReturn, PERIODS, goalSim } from './mispv-motor.js';
+import { PV, CLIENTE, pvModel, mixStats, clientReturn, unitReturn, cashReturn, PERIODS, goalSim, FICHA_FECHA } from './mispv-motor.js';
 
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const fmtD = (d) => (d ? `${+d.slice(8, 10)} ${MES[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : '');
@@ -26,13 +26,14 @@ export function pvState(S) {
 }
 
 const METHOD = `<p><b>Prototipo.</b> El cliente y sus movimientos son de ejemplo. En la versión integrada, saldos, movimientos, valores de unidad y perfil de riesgo llegarían de Porvenir con la autorización del cliente; los documentos oficiales (extracto, certificados) seguirían en la plataforma de Porvenir.</p>
-<p><b>Productos.</b> Los 4 portafolios diversificados del Fondo Voluntario de Pensión Porvenir, con la composición publicada en la Rendición de Cuentas del primer semestre de 2026, llevada a los bloques de la app: liquidez a efectivo en pesos; renta fija colombiana (y Real Estate / FCP) al TES, ajustado por duración (0,3 en el Conservador, de corto plazo; 0,75 en los demás); renta fija de desarrollados a bonos de EE.UU.; renta fija emergente a la tasa de los bonos emergentes, como deuda en dólares; renta variable de desarrollados 75 % EE.UU. y 25 % Europa; renta variable emergente 75 % EM sin China y 25 % China. Cobertura de cada portafolio = 1 − descobertura ÷ exposición al exterior (Conservador 0,5 %, Básico 0 %, Dinámico 36,3 %, Extremo 49,1 % de descobertura).</p>
-<p><b>Valor de unidad.</b> Estimado con los retornos diarios de esos bloques, en pesos y con rebalanceo mensual; sin comisiones. En la versión integrada se usaría el valor de unidad oficial.</p>
+<p><b>Datos de los portafolios.</b> Los 4 diversificados del Fondo Voluntario de Pensión Porvenir. Composición: Rendición de Cuentas del primer semestre de 2026 (la más reciente con detalle por tipo de activo; la ficha de octubre confirma la renta variable). Rentabilidades, volatilidades, inversión en el exterior, principales inversiones, valor y partícipes: fichas técnicas al 31 de octubre de 2026 (la de noviembre aún no está publicada).</p>
+<p><b>Cómo se modela cada portafolio.</b> Liquidez al IBR. Renta fija colombiana (y Real Estate / FCP) al IBR más una fracción del movimiento del TES a 10 años. Renta fija del exterior (desarrollados y emergentes, sobre todo en dólares) a la tasa de fondos federales más una fracción del movimiento del bono del Tesoro de EE.UU. a 10 años. Acciones colombianas al MSCI Colombia; renta variable de desarrollados a EE.UU. (las mayores posiciones son ETF de EE.UU.); renta variable emergente 75 % EM sin China y 25 % China. Esas fracciones y el porcentaje sin cobertura cambiaria se calibraron para que la volatilidad del modelo a 1, 3 y 5 años se parezca a la oficial: Conservador 0,05 y 0,5, sin cobertura 0,5 %; Básico 0 y 0,6, 30 %; Dinámico 0 y 0,6, 36,3 %; Extremo 0 y 0,5, 37,5 %.</p>
+<p><b>Valor de unidad.</b> Estimado con los retornos diarios de esos componentes (en pesos, rebalanceo mensual) y ajustado para que su rentabilidad coincida con la oficial de la ficha a 1 mes, 3 meses, 1, 3 y 5 años (neta de comisiones). Después del corte de la ficha se aplica la diferencia promedio de los últimos 3 años. En la versión integrada se usaría el valor de unidad oficial de cada día.</p>
 <p><b>Rentabilidad de tu dinero.</b> Tasa interna de retorno con tus aportes y retiros (ponderada por dinero): mide lo que de verdad ganó tu plata. La de cada portafolio es la del valor de unidad (ponderada por tiempo). Anual desde un año; en períodos más cortos, la del período.</p>
 <p><b>Nivel de riesgo.</b> Escala SRRI de la regulación europea de fondos: volatilidad anual en pesos con retornos semanales de 5 años. Conservador hasta 5 %; Moderado de 5 % a 10 %; Agresivo más de 10 %. Se compara con tu perfil de riesgo.</p>
-<p><b>Rentabilidad esperada.</b> La de Valoración: utilidad esperada más inflación de largo plazo en acciones, tasa a 10 años en bonos y tasa de hoy en efectivo, con la cobertura de cada portafolio. Es una estimación, no una promesa.</p>
+<p><b>Rentabilidad esperada.</b> La de Valoración (utilidad esperada más inflación de largo plazo en acciones, tasa a 10 años en bonos, tasa de hoy en efectivo, con la cobertura de cada portafolio), menos la diferencia promedio de los últimos 3 años entre cada portafolio real y su modelo (comisiones y selección). Es una estimación, no una promesa.</p>
 <p><b>Peor caída.</b> El peor de los episodios históricos de estrés (2008, 2013, 2020, Colombia 2022) con la composición de hoy.</p>
-<p><b>Metas.</b> 1.500 escenarios mensuales con la rentabilidad esperada y la volatilidad de tu mezcla, sin comisiones ni impuestos. Proyección, no promesa.</p>`;
+<p><b>Metas.</b> 1.500 escenarios mensuales con la rentabilidad esperada y la volatilidad de tu mezcla, sin impuestos. Proyección, no promesa.</p>`;
 
 // ---------------------------------------------------------------- vista principal
 export function viewMisPV(c) {
@@ -202,17 +203,20 @@ export function prodSheet(c, i) {
   const M = pvModel(c.D), p = PV[i];
   if (!M || !p) return '<p class="muted">Sin datos.</p>';
   const sd = Math.sqrt(M.S[i][i]), step = P.srriStep(sd), worst = M.stress[i].reduce((m, e) => (m == null || e.tot < m.tot ? e : m), null);
-  const groups = [['Renta variable', P.BLOCKS.filter((k) => k.endsWith('_rv'))], ['Renta fija', P.BLOCKS.filter((k) => k.endsWith('_rf'))], ['Liquidez', ['co_caja', 'usd_caja']]];
-  const comp = groups.map(([t, ks]) => {
-    const tot = ks.reduce((a, k) => a + p.w[P.BLOCKS.indexOf(k)], 0);
-    if (tot < 1e-4) return '';
-    return `<li class="pv-cg"><b>${t}</b><span>${pct(tot, 1)}</span></li>${ks.map((k) => { const w = p.w[P.BLOCKS.indexOf(k)]; return w < 1e-4 ? '' : `<li><span>${esc(P.SHORT[k])}</span><span class="pv-bar sm"><i style="width:${(w * 100).toFixed(1)}%"></i></span><span>${pct(w, 1)}</span></li>`; }).join('')}`;
-  }).join('');
-  const r1 = unitReturn(M, i, '1A'), r3 = unitReturn(M, i, '3A');
+  const f = p.ficha, mx = Math.max(...p.cats.map(([, v]) => v));
+  const comp = p.cats.map(([t, v]) => `<li><span>${esc(t)}</span><span class="pv-bar sm"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></span><span>${fmt(v, 1)} %</span></li>`).join('');
+  const pf = (x) => `${fmtSigned(x, 2)} %`;
+  const off = `<table class="pf-t pv-t pv-of"><thead><tr><th></th><th>1 mes</th><th>3 meses</th><th>1 año</th><th>3 años</th><th>5 años</th></tr></thead><tbody>
+<tr><th scope="row">Rentabilidad</th>${['1M', '3M', '1A', '3A', '5A'].map((w) => `<td class="t-${tone(f.ret[w])}">${pf(f.ret[w])}</td>`).join('')}</tr>
+<tr><th scope="row">Volatilidad</th><td></td><td></td>${['1A', '3A', '5A'].map((w) => `<td>${fmt(f.vol[w], 2)} %</td>`).join('')}</tr></tbody></table>`;
   return `<h2>${esc(p.name)}</h2><p class="muted">${esc(p.policy)}</p>
-<dl class="pv-kp sm"><div><dt>Nivel de riesgo</dt><dd>${esc(step ? step.label : '—')}</dd><small>${pct(sd)} anual</small></div><div><dt>Rentabilidad 1 año</dt><dd class="t-${tone(r1.r)}">${pctS(r1.r)}</dd></div><div><dt>3 años, anual</dt><dd class="t-${tone(r3.r)}">${pctS(r3.r)}</dd></div></dl>
-<dl class="pv-kp sm"><div><dt>Rentabilidad esperada</dt><dd>${pct(M.mu[i])}</dd></div><div><dt>Dólar sin cubrir</dt><dd>${pct(p.descob / 100, 1)}</dd></div><div><dt>Peor caída</dt><dd class="t-neg">${worst ? pctS(worst.tot, 0) : '—'}</dd><small>${worst ? esc(worst.cod) : ''}</small></div></dl>
+<dl class="pv-kp sm"><div><dt>Nivel de riesgo</dt><dd>${esc(step ? step.label : '—')}</dd><small>${pct(sd)} anual (5 años)</small></div><div><dt>Rentabilidad esperada</dt><dd>${pct(M.mu[i])}</dd><small>neta</small></div><div><dt>Peor caída</dt><dd class="t-neg">${worst ? pctS(worst.tot, 0) : '—'}</dd><small>${worst ? esc(worst.cod) : ''}</small></div></dl>
+<h3 class="lec-h">Ficha técnica al ${esc(fmtD(FICHA_FECHA))}</h3>
+<p class="pv-fx">Rentabilidad efectiva anual y volatilidad oficiales de Porvenir.</p>${off}
+<dl class="pv-kp sm"><div><dt>Valor del portafolio</dt><dd>$ ${fmt(f.valor / 1e3, f.valor >= 1e6 ? 0 : 1)} mil M</dd></div><div><dt>Partícipes</dt><dd>${fmt(f.part, 0)}</dd></div><div><dt>Comisión máx.</dt><dd>${fmt(f.com, 2)} %</dd><small>de administración</small></div></dl>
+<dl class="pv-kp sm"><div><dt>Emisores del exterior</dt><dd>${fmt(f.ext, 1)} %</dd></div><div><dt>Sin cobertura cambiaria</dt><dd>${fmt(p.descob, 1)} %</dd><small>${esc(p.descobNota)}</small></div><div><dt>Renta variable</dt><dd>${fmt(p.cats.filter(([t]) => /Acciones|Renta variable|Real Estate/.test(t)).reduce((a, [, v]) => a + v, 0), 1)} %</dd><small>incluye Real Estate / FCP</small></div></dl>
 <h3 class="lec-h">Composición (Rendición de Cuentas, jun-2026)</h3><ul class="pv-comp">${comp}</ul>
+<h3 class="lec-h">Principales inversiones (oct-2026)</h3><ul class="pv-comp pv-top">${f.top.map(([n, v]) => `<li><span>${esc(n)}</span><span>${fmt(v, 2)} %</span></li>`).join('')}</ul>
 ${M.held[i] ? `<p class="note">Tu saldo: ${money(M.saldo[i])} · ${pct(M.share[i], 0)} de tu PV.</p>` : '<p class="note">No lo tienes hoy. Puedes probarlo en Simular.</p>'}
 <a class="link block" href="https://integraciones.masivapp.com/FichasTecnicasPorvenir" target="_blank" rel="noopener">Fichas técnicas oficiales en Porvenir</a>`;
 }

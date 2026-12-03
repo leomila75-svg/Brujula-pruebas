@@ -1105,3 +1105,6 @@ a.drv-n:hover .dn-t, a.drv-n:focus-visible .dn-t { text-decoration: underline; }
   .pv-sim-top .pf-stt thead th { font-size: 9.5px; }
   .pv-sim-top .pf-stt td { padding-left: 3px; }
 }
+.pv-fx { font-size: 12px; color: var(--t3); margin: 0 0 4px; }
+.pv-of th, .pv-of td { font-size: 12px; padding: 5px 3px; text-align: right; } .pv-of th:first-child { text-align: left; }
+.pv-top li { grid-template-columns: 1fr auto; }

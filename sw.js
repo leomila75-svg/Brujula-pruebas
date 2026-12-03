@@ -1,7 +1,7 @@
 // Service worker: guarda la app en el teléfono y la abre desde ahí (sin pedir los archivos a Netlify en cada
 // apertura). Cuando se publica una versión nueva, este archivo cambia: el teléfono la descarga una sola vez y
 // la app se recarga sola. Los datos (/api y GitHub) siempre van a la red; la app guarda su última copia aparte.
-const VERSION = 'brujula-v4.0.0-p5';
+const VERSION = 'brujula-v4.0.0-p6';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/api.js', './js/charts.js', './js/config.js', './js/data.js', './js/demo.js',
