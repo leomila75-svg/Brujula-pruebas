@@ -6,7 +6,7 @@ import { lecturaGlobal, lecturaColombia, lecturaSpeech } from './lectura.js';
 import { withLive } from './vivo.js';
 import { speakText, stopSpeaking, voiceState, sentencesFor } from './voz.js';
 import { allInstruments, view as iview, seriesFor, normHz, SCOPES, HORIZONS, valYears, fmtVal, zoneFor } from './indices.js';
-import { viewHome, viewMarkets, viewRisk, viewNews, viewSettings, viewAsset, viewReport, pillarSheet, lecturaSheet, methodHTML, RANGE_DAYS, relTime, todayZ, welcomeSheet, bruSheet, viewValuation } from './views.js';
+import { viewHome, viewMarkets, viewRisk, viewNews, viewSettings, viewAsset, viewReport, pillarSheet, lecturaSheet, methodHTML, RANGE_DAYS, relTime, todayZ, welcomeSheet, bruSheet, viewValuation, CMP_REP } from './views.js';
 import { riskTone } from './riskonoff.js';
 import { mountLine, disconnectCharts, gauge } from './charts.js';
 import { testKey } from './api.js';
@@ -14,6 +14,8 @@ import { VAPID_PUBLIC } from './config.js';
 import { snapshot, dismissSince } from './visita.js';
 import { viewPortfolio, cumSeries, editSheet, viewsSheet, pfCfg, pfState, frontierData, frontSvg, kpis, kpisAll, moveSlider, drag, riskGaugeHtml, statsTable, statsNote, frontH } from './vista-portafolio.js';
 import * as PF from './portafolio.js';
+import { viewMisPV, viewPvReport, pvState, simTop, goalTop, prodSheet, asesorSheet, asesorText, pvValSeries, money } from './mispv.js';
+import { pvModel } from './mispv-motor.js';
 import { regimeOf } from './regimen.js';
 import { seriesSheet, calSeries, wirpSeries } from './vista-mercados.js';
 import { smaSeries, sliceDays, fmt, esc } from './util.js';
@@ -95,7 +97,7 @@ function doRender() {
   const S = settings.get();
   document.documentElement.dataset.cvd = S.cvd ? '1' : '0';
   const r = ui.route;
-  const active = r.startsWith('activo-') ? 'mercados' : r;
+  const active = r.startsWith('activo-') ? 'mercados' : r === 'informe-pv' ? 'mispv' : r;
   document.querySelectorAll('.tabs a, .top-r a[data-tab]').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === active ? 'page' : 'false'));
   // No re-renderizar Ajustes mientras se escribe en un campo.
   if (r === 'ajustes' && view.dataset.route === 'ajustes' && document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
@@ -108,6 +110,8 @@ function doRender() {
   if (r === 'mercados') html = viewMarkets(c);
   else if (r === 'riesgo') html = viewRisk(c);
   else if (r === 'valoracion') html = viewValuation(c);
+  else if (r === 'mispv') html = viewMisPV(c);
+  else if (r === 'informe-pv') html = viewPvReport(c, CMP_REP);
   else if (r === 'noticias') html = viewNews(c);
   else if (r === 'ajustes') html = viewSettings(c);
   else if (r === 'portafolio') html = viewPortfolio(c);
@@ -146,6 +150,11 @@ function mountCharts(c, root) {
     const R = regimeOf(c.D.ret);
     if (!R || R.hist.length < 3) { el.innerHTML = ''; return; }
     mountLine(el, { s: R.hist, fmtV: (v) => fmt(v, 2), label: 'Correlación de 60 días entre acciones y bonos de EE.UU.' });
+  });
+  root.querySelectorAll('[data-chart="pv-val"]').forEach((el) => {
+    const S = pvValSeries(c);
+    if (!S) return;
+    mountLine(el, { s: S.s, ma: S.a, fmtV: (v) => `$ ${fmt(v, 1)} M`, label: 'Valor de tu PV y aportes netos, millones de pesos' });
   });
   root.querySelectorAll('[data-chart="pf-cum"]').forEach((el) => {
     if (!c.D.ret) return;
@@ -274,6 +283,16 @@ document.addEventListener('click', async (e) => {
   else if (act === 'lectura') { const c = ctx(); openSheet(lecturaSheet(c), 'lectura', c); }
   else if (act === 'method') openSheet(`<h2>Cómo se calculan los indicadores</h2>${methodHTML()}`);
   else if (act === 'meth') { const m = document.getElementById(v); if (m) openSheet(`<h2>${esc(b.dataset.t || 'Cómo se calcula')}</h2><div class="method">${m.innerHTML}</div>`); }
+  else if (act === 'pv-tab') { setPv({ tab: v }); pvDraft = null; render(); window.scrollTo(0, 0); }
+  else if (act === 'pv-per') { setPv({ per: v }); render(); }
+  else if (act === 'pv-prod') { openSheet(prodSheet(ctx(), +v), null); }
+  else if (act === 'pv-asesor') { openSheet(asesorSheet(ctx()), null); }
+  else if (act === 'pv-share') {
+    const text = asesorText(ctx());
+    if (navigator.share) { try { await navigator.share({ title: 'Mi PV', text }); } catch (e) { /* cancelado */ } }
+    else if (navigator.clipboard) { try { await navigator.clipboard.writeText(text); toast('Resumen copiado.'); } catch (e) { toast('Selecciona y copia el resumen.'); } }
+  }
+  else if (act === 'pv-mix') { setPv({ alloc: v === 'igual' ? [25, 25, 25, 25] : null }); pvDraft = null; render(); }
   else if (act === 'bru') { const c = ctx(); bwDraft = null; openSheet(bruSheet(c), 'bru', c); }
   else if (act === 'bw-eq') { const S = settings.get(), W = { ...(S.bruW || {}) }; delete W[ctx().ui.scope]; settings.set({ bruW: W }); bwDraft = null; render(); }
   else if (act === 'close-sheet') closeSheet();
@@ -420,6 +439,7 @@ function fitFront() {
 }
 window.addEventListener('resize', () => { if (ui.route === 'portafolio') { frontH.w = 0; fitFront(); } });
 // ---------- Portafolio ----------
+function setPv(patch) { const S = settings.get(); settings.set({ pv: { ...(S.pv || {}), ...patch } }); }
 function setPf(patch) { const S = settings.get(); settings.set({ pf: { ...pfState(S), ...patch } }); }
 let pfUndo = null;           // pesos del simulado al empezar a mover los controles («Volver al actual»)
 function pfAction(act, v) {
@@ -496,6 +516,41 @@ function edSum() {
 }
 // Controles de la frontera: el punto y las cifras se actualizan en vivo; al soltar, se guarda y se recalcula todo.
 let pfRaf = 0;
+// Mis PV: simulador de aporte y metas (se actualizan en vivo; se guardan al soltar).
+let pvDraft = null;
+function pvLive(el) {
+  const c = ctx(), M = pvModel(c.D);
+  if (!M) return false;
+  const st = pvState(c.S);
+  if (el.classList.contains('pv-sl')) {
+    const sl = [...document.querySelectorAll('.pv-sl')];
+    pvDraft = moveWeights(pvDraft || sl.map((x) => +x.value), +el.dataset.i, +el.value);
+    sl.forEach((x, j) => { if (x !== el) x.value = String(Math.round(pvDraft[j])); const o = $('#pvo-' + j); if (o) o.textContent = `${Math.round(pvDraft[j])} %`; });
+    const amt = +($('#pv-amt') || {}).value || st.amt;
+    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt, alloc: pvDraft });
+    return true;
+  }
+  if (el.id === 'pv-amt') {
+    $('#pv-amto').textContent = money(+el.value);
+    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt: +el.value, alloc: pvDraft || st.alloc });
+    return true;
+  }
+  if (el.classList.contains('pvg')) {
+    const g = { goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value };
+    $('#pvg-goal-o').textContent = money(g.goal); $('#pvg-years-o').textContent = String(g.years); $('#pvg-month-o').textContent = money(g.monthly);
+    $('#pv-goal-top').innerHTML = goalTop(M, { ...st, ...g });
+    return true;
+  }
+  return false;
+}
+document.addEventListener('input', (e) => { const el = e.target; if (el && el.classList && (el.classList.contains('pv-sl') || el.classList.contains('pvg') || el.id === 'pv-amt')) pvLive(el); });
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el || !el.classList) return;
+  if (el.classList.contains('pv-sl') && pvDraft) setPv({ alloc: pvDraft.map((x) => Math.round(x * 10) / 10) });
+  else if (el.id === 'pv-amt') setPv({ amt: +el.value });
+  else if (el.classList.contains('pvg')) setPv({ goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value });
+});
 // Ponderaciones de la Brújula: al mover una barra, las demás se ajustan en proporción (suman 100 %).
 let bwDraft = null;
 function moveWeights(w0, i, val) {
@@ -565,7 +620,7 @@ document.addEventListener('change', (e) => {
 
 function route() {
   const h = (location.hash || '#inicio').slice(1);
-  ui.route = /^(inicio|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
+  ui.route = /^(inicio|mispv|informe-pv|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
   if (!sheet.hidden) closeSheet();
   render();
   window.scrollTo(0, 0);

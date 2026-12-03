@@ -745,7 +745,7 @@ ${!can ? '<p class="note">Este navegador no admite notificaciones. En iPhone fun
 // Se arma con las mismas tarjetas de la app y se imprime con el navegador («Guardar como PDF» o Compartir › Guardar en Archivos).
 const REP_ENF = [['mercado', 'Mercado'], ['riesgo', 'Riesgo'], ['valoracion', 'Valoración'], ['completo', 'Completo']];
 const REP_VER = [['personal', 'Personal'], ['clientes', 'Para clientes']];
-const CMP_REP = '<svg class="rep-cmp" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="none" stroke="#D9B56C" stroke-width="1.5"/><path d="M16 3.6v2.4M16 26v2.4M3.6 16h2.4M26 16h2.4" stroke="#D9B56C" stroke-width="1.5" stroke-linecap="round"/><polygon points="23,9 17.84,17.84 14.16,14.16" fill="#D9B56C"/><polygon points="9,23 17.84,17.84 14.16,14.16" fill="#56657F"/><circle cx="16" cy="16" r="1.6" fill="#0B1322"/></svg>';
+export const CMP_REP = '<svg class="rep-cmp" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="none" stroke="#D9B56C" stroke-width="1.5"/><path d="M16 3.6v2.4M16 26v2.4M3.6 16h2.4M26 16h2.4" stroke="#D9B56C" stroke-width="1.5" stroke-linecap="round"/><polygon points="23,9 17.84,17.84 14.16,14.16" fill="#D9B56C"/><polygon points="9,23 17.84,17.84 14.16,14.16" fill="#56657F"/><circle cx="16" cy="16" r="1.6" fill="#0B1322"/></svg>';
 const SPX_MINI = '<svg class="rep-spx" viewBox="41.6 226.1 65.6 65.6" aria-hidden="true">' + (typeof document !== 'undefined' && document.querySelector('.brand .spx') ? document.querySelector('.brand .spx').innerHTML : '') + '</svg>';
 export function viewReport(c) {
   const enf = REP_ENF.some(([v]) => v === c.S.repEnf) ? c.S.repEnf : 'completo';

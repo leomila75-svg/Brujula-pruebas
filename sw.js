@@ -1,12 +1,12 @@
 // Service worker: guarda la app en el teléfono y la abre desde ahí (sin pedir los archivos a Netlify en cada
 // apertura). Cuando se publica una versión nueva, este archivo cambia: el teléfono la descarga una sola vez y
 // la app se recarga sola. Los datos (/api y GitHub) siempre van a la red; la app guarda su última copia aparte.
-const VERSION = 'brujula-v4.0.0-p3';
+const VERSION = 'brujula-v4.0.0-p4';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/api.js', './js/charts.js', './js/config.js', './js/data.js', './js/demo.js',
   './js/keys.js', './js/lectura.js', './js/model.js', './js/store.js', './js/util.js', './js/views.js', './js/vivo.js',
-  './js/indices.js', './js/catalizador.js', './js/voz.js', './js/visita.js', './js/mapa-datos.js', './js/portafolio.js', './js/vista-portafolio.js', './js/regimen.js', './js/vista-mercados.js', './js/riskonoff.js',
+  './js/indices.js', './js/catalizador.js', './js/voz.js', './js/visita.js', './js/mapa-datos.js', './js/portafolio.js', './js/vista-portafolio.js', './js/regimen.js', './js/vista-mercados.js', './js/riskonoff.js', './js/mispv.js', './js/mispv-motor.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 self.addEventListener('install', (e) => {
