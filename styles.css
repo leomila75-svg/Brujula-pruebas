@@ -988,3 +988,4 @@ a.drv-n:hover .dn-t, a.drv-n:focus-visible .dn-t { text-decoration: underline; }
   .mapa .card-h { margin-bottom: 0; }
   .mapa .mq-tg { margin-bottom: 0; }
 }
+.vr-n b { white-space: normal; overflow: visible; line-height: 1.15; }
