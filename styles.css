@@ -337,7 +337,7 @@ input:focus, textarea:focus { border-color: var(--brass); outline: none; }
    y a lo ancho «Qué lo está moviendo» y Mercados. Cada tarjeta se estira a la altura de su fila y el espacio
    sobrante lo toman los gráficos, así no quedan huecos. */
 @media (min-width: 700px) {
-  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "bru ins" "pul ros" "reg mot" "mer mer"; align-items: stretch; }
+  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "bru ins" "pul reg"; align-items: stretch; }
   .lec-strip.open .ls-body { max-width: 900px; }
   .hm-s { order: 0; display: flex; flex-direction: column; }
   .s-bru { grid-area: bru; } .s-ins { grid-area: ins; } .s-pul { grid-area: pul; } .s-ros { grid-area: ros; }
@@ -908,4 +908,83 @@ a.drv-n:hover .dn-t, a.drv-n:focus-visible .dn-t { text-decoration: underline; }
 .pf-srri td.mk .dot { margin: 0 0 0 4px; }
 @media (min-width: 700px) and (max-width: 1099px) {
   .pf-ef-g .pf-rgw .rgauge { max-width: 100%; width: 100%; }
+}
+
+/* ---------- v4: Inicio más compacto, «i» de metodología, Brújula con pesos, Valoración (pedido de Leonardo, 3-dic) ---------- */
+.meth { display: none; }
+.page-h .ib { display: inline-grid; vertical-align: -6px; margin: 0 0 0 4px; width: 30px; height: 32px; }
+.page-h .ib svg { width: 19px; height: 19px; }
+.top-r a.icon-btn[aria-current="page"] { color: var(--brass); background: var(--s2); }
+@media print { .meth { display: block !important; font-size: 11px; color: #444; } .ib { display: none !important; } }
+/* Inicio en el celular: menos aire entre recuadros para que el velocímetro de la Brújula quepa en el primer pantallazo. */
+@media (max-width: 699px) {
+  .ticker { margin-bottom: 8px; }
+  .lec-strip { padding: 8px 12px 8px; margin-bottom: 8px; }
+  .ls-lead { min-height: 0; }
+  .ls-lead .lead { margin: 1px 0 0; }
+  .alr { margin-bottom: 8px; padding: 8px 12px; }
+  .since { margin-bottom: 8px; }
+  .home-grid .card { margin-bottom: 10px; }
+  .card.bru { padding-top: 10px; }
+  .bru .card-h { min-height: 30px; margin-bottom: 4px; }
+  .bru .mapsel { margin-bottom: 6px; }
+  .bru .gauge-wrap { max-width: 270px; }
+  .bru .regime { margin-top: -2px; }
+}
+.bru .regime .live-tag { margin-left: 8px; }
+/* Hoja de la Brújula: velocímetro arriba (fijo) y una barra por componente. */
+.bru-sh .bw-top { position: sticky; top: -20px; z-index: 2; background: var(--s1); padding: 4px 0 6px; margin: 0 -2px; display: flex; flex-direction: column; align-items: center; border-bottom: 1px solid var(--line); }
+.bru-sh .bw-top .gauge-wrap { width: 100%; max-width: 230px; }
+.bru-sh .bw-z { margin: -4px 0 0; display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.bru-sh .bw-z small { color: var(--t3); font-size: 12px; }
+.bw-hd { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; }
+.bw-cols { display: flex; gap: 0; font-size: 11px; color: var(--t3); }
+.bw-cols span { width: 52px; text-align: right; }
+.bw { list-style: none; margin: 4px 0 8px; padding: 0; }
+.bw li { padding: 6px 0 4px; border-bottom: 1px solid var(--line); }
+.bw-h { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.bw-h label { flex: 1 1 auto; min-width: 0; color: var(--t1); }
+.bw-h .bw-sc, .bw-h output { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.bw-h .bw-sc { color: var(--t3); }
+.bw-h output { font-weight: 700; color: var(--brass); }
+.bw input[type=range] { width: 100%; accent-color: var(--brass); height: 26px; margin: 2px 0 0; display: block; }
+/* Valoración: todas las regiones con su puntaje y sus tres partes. */
+.val-reg .card-h { margin-bottom: 2px; }
+.vr-ph { display: flex; font-size: 10.5px; color: var(--t3); }
+.vr-ph span { width: 40px; text-align: center; }
+.vr { list-style: none; margin: 0; padding: 0; }
+.vr li + li { border-top: 1px solid var(--line); }
+.vr-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 30px auto; align-items: center; gap: 8px; padding: 8px 4px; text-align: left; border-radius: 10px; }
+.vr-row[aria-pressed="true"] { background: var(--s2); box-shadow: inset 3px 0 0 var(--brass); }
+.vr-n { display: flex; flex-direction: column; min-width: 0; }
+.vr-n b { font-size: 13.5px; font-weight: 600; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vr-n small { font-size: 11.5px; color: var(--t3); }
+.vr-bar { position: relative; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.vr-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.vr-v { font: 700 16px/1 var(--f-disp); text-align: right; font-variant-numeric: tabular-nums; }
+.vr-p { display: flex; }
+.vr-c { width: 40px; text-align: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 3px 0; border-radius: 6px; }
+.vr-c + .vr-c { margin-left: 0; }
+.vr-c.na { color: var(--t3); }
+.vr-zl { margin: 6px 0 0; }
+.val-det h2 { font-size: 16px; }
+@media (min-width: 700px) {
+  .vr-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 36px auto; padding: 10px 8px; }
+  .vr-ph span, .vr-c { width: 64px; }
+  .vr-c { font-size: 13px; }
+}
+.vr-bar i { background: var(--zc); }
+.vr-v { color: var(--zc, var(--t1)); }
+.vr-c { background: color-mix(in srgb, var(--zc, transparent) 30%, transparent); color: var(--t1); }
+.vr-c.na { background: none; }
+@media (max-width: 699px) {
+  .top-r { gap: 0; }
+  .top-r .icon-btn { width: 36px; }
+  .top-r .status { margin-right: 2px; }
+  .page-h { margin-bottom: 8px; }
+  .mapsel { margin-bottom: 6px; }
+  .seg.hz { margin-bottom: 6px; }
+  .card.mapa { padding-top: 10px; }
+  .mapa .card-h { margin-bottom: 0; }
+  .mapa .mq-tg { margin-bottom: 0; }
 }

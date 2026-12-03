@@ -270,5 +270,7 @@ export function riskGauge(steps, vp, vb, center = {}) {
   const needle = pp == null ? '' : `<g class="rg-np" transform="rotate(${(pp * span - 90).toFixed(1)} ${cx} ${cy})"><path d="M${cx} ${cy - r + 12} L${cx - 8} ${cy - r - 16} L${cx + 8} ${cy - r - 16} Z"/></g>`;
   const bmark = pb == null ? '' : (() => { const [x, y] = P(180 - pb * span, r); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" class="rg-nb"/>`; })();
   return `<svg class="rgauge" viewBox="0 0 300 172" role="img" aria-label="${esc(center.aria || 'Nivel de riesgo')}">${segs}${ticks}${zl}${bmark}${needle}
-<text x="${cx}" y="${cy - 32}" class="rg-l">${esc(center.label || '—')}</text><text x="${cx}" y="${cy - 12}" class="rg-s">${esc(center.sub || '')}</text></svg>`;
+${center.lines && center.lines.length === 2
+    ? `<text x="${cx}" y="${cy - 38}" class="rg-l">${esc(center.lines[0])}</text><text x="${cx}" y="${cy - 13}" class="rg-l">${esc(center.lines[1])}</text><text x="${cx}" y="${cy + 10}" class="rg-s">${esc(center.sub || '')}</text>`
+    : `<text x="${cx}" y="${cy - 32}" class="rg-l">${esc(center.label || '—')}</text><text x="${cx}" y="${cy - 12}" class="rg-s">${esc(center.sub || '')}</text>`}</svg>`;
 }

@@ -5,10 +5,10 @@ import { quote, retSeries, inst } from './model.js';
 import { lecturaGlobal, lecturaColombia, lecturaSpeech } from './lectura.js';
 import { withLive } from './vivo.js';
 import { speakText, stopSpeaking, voiceState, sentencesFor } from './voz.js';
-import { allInstruments, view as iview, seriesFor, normHz, SCOPES, HORIZONS, valYears, fmtVal } from './indices.js';
-import { viewHome, viewMarkets, viewRisk, viewNews, viewSettings, viewAsset, viewReport, pillarSheet, lecturaSheet, methodHTML, RANGE_DAYS, relTime, todayZ, welcomeSheet } from './views.js';
+import { allInstruments, view as iview, seriesFor, normHz, SCOPES, HORIZONS, valYears, fmtVal, zoneFor } from './indices.js';
+import { viewHome, viewMarkets, viewRisk, viewNews, viewSettings, viewAsset, viewReport, pillarSheet, lecturaSheet, methodHTML, RANGE_DAYS, relTime, todayZ, welcomeSheet, bruSheet, viewValuation } from './views.js';
 import { riskTone } from './riskonoff.js';
-import { mountLine, disconnectCharts } from './charts.js';
+import { mountLine, disconnectCharts, gauge } from './charts.js';
 import { testKey } from './api.js';
 import { VAPID_PUBLIC } from './config.js';
 import { snapshot, dismissSince } from './visita.js';
@@ -29,7 +29,7 @@ const views = (I, hz) => ({ ...Object.fromEntries(KINDS.map((k) => [k, iview(I[k
 // dato en vivo), la fecha «Desde» o la ventana y la moneda de Valoración. Cambiar de horizonte no recalcula nada.
 const icache = { key: '', m: new Map() };
 function instrumentsFor(DL, S, scope) {
-  const key = `${D.version}|${Math.floor(Date.now() / 6e4)}|${S.hzFrom}|${S.valYears}|${S.valFx}|${S.valPart}`;
+  const key = `${D.version}|${Math.floor(Date.now() / 6e4)}|${S.hzFrom}|${S.valYears}|${S.valFx}|${S.valPart}|${JSON.stringify(S.bruW || {})}`;
   if (icache.key !== key) { icache.key = key; icache.m = new Map(); }
   if (!icache.m.has(scope)) icache.m.set(scope, allInstruments(DL, S, scope));
   return icache.m.get(scope);
@@ -49,6 +49,7 @@ function ctx() {
   let L = null;
   return {
     D: DL, S, I, V,
+    get G() { return globalX(); },
     get L() {
       if (L) return L;
       // Tono del día (Risk on / Risk off) con los movimientos de hoy medidos en desviaciones típicas.
@@ -95,7 +96,7 @@ function doRender() {
   document.documentElement.dataset.cvd = S.cvd ? '1' : '0';
   const r = ui.route;
   const active = r.startsWith('activo-') ? 'mercados' : r;
-  document.querySelectorAll('.tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === active ? 'page' : 'false'));
+  document.querySelectorAll('.tabs a, .top-r a[data-tab]').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === active ? 'page' : 'false'));
   // No re-renderizar Ajustes mientras se escribe en un campo.
   if (r === 'ajustes' && view.dataset.route === 'ajustes' && document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
     refreshSettingsStatus(); setStatus(); return;
@@ -106,6 +107,7 @@ function doRender() {
   let html;
   if (r === 'mercados') html = viewMarkets(c);
   else if (r === 'riesgo') html = viewRisk(c);
+  else if (r === 'valoracion') html = viewValuation(c);
   else if (r === 'noticias') html = viewNews(c);
   else if (r === 'ajustes') html = viewSettings(c);
   else if (r === 'portafolio') html = viewPortfolio(c);
@@ -188,7 +190,7 @@ function mountCharts(c, root) {
 // ---------- Hoja inferior (detalle de pilares y metodología) ----------
 const sheet = $('#sheet');
 let sheetKind = null; // hoja abierta que se actualiza con los datos: 'lectura' o un instrumento
-function sheetHTML(c, kind) { return kind === 'lectura' ? lecturaSheet(c) : pillarSheet(c, kind); }
+function sheetHTML(c, kind) { return kind === 'lectura' ? lecturaSheet(c) : kind === 'bru' ? bruSheet(c) : pillarSheet(c, kind); }
 function openSheet(html, kind = null, c = null) {
   sheetKind = kind;
   const body = $('#sheet-body');
@@ -271,6 +273,9 @@ document.addEventListener('click', async (e) => {
   else if (act === 'pillar') { const c = ctx(); openSheet(pillarSheet(c, v), v, c); }
   else if (act === 'lectura') { const c = ctx(); openSheet(lecturaSheet(c), 'lectura', c); }
   else if (act === 'method') openSheet(`<h2>Cómo se calculan los indicadores</h2>${methodHTML()}`);
+  else if (act === 'meth') { const m = document.getElementById(v); if (m) openSheet(`<h2>${esc(b.dataset.t || 'Cómo se calcula')}</h2><div class="method">${m.innerHTML}</div>`); }
+  else if (act === 'bru') { const c = ctx(); bwDraft = null; openSheet(bruSheet(c), 'bru', c); }
+  else if (act === 'bw-eq') { const S = settings.get(), W = { ...(S.bruW || {}) }; delete W[ctx().ui.scope]; settings.set({ bruW: W }); bwDraft = null; render(); }
   else if (act === 'close-sheet') closeSheet();
   else if (act === 'since-x') { dismissSince(); render(); }
   else if (act.startsWith('pf-')) pfAction(act, v);
@@ -491,6 +496,34 @@ function edSum() {
 }
 // Controles de la frontera: el punto y las cifras se actualizan en vivo; al soltar, se guarda y se recalcula todo.
 let pfRaf = 0;
+// Ponderaciones de la Brújula: al mover una barra, las demás se ajustan en proporción (suman 100 %).
+let bwDraft = null;
+function moveWeights(w0, i, val) {
+  const others = w0.reduce((a, x, j) => a + (j === i ? 0 : x), 0), rest = 100 - val;
+  return w0.map((x, j) => (j === i ? val : others > 1e-9 ? x / others * rest : rest / (w0.length - 1)));
+}
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!(el.classList && el.classList.contains('bw-sl'))) return;
+  const c = ctx(), V = c.V.apetito;
+  if (!V) return;
+  const sl = [...document.querySelectorAll('.bw-sl')];
+  bwDraft = moveWeights(bwDraft || sl.map((x) => +x.value), +el.dataset.i, +el.value);
+  sl.forEach((x, j) => { if (x !== el) x.value = String(Math.round(bwDraft[j])); const o = $('#bwo-' + j); if (o) o.textContent = `${Math.round(bwDraft[j])} %`; });
+  let n = 0, d = 0;
+  V.comps.forEach((x, j) => { if (x.score != null && bwDraft[j] > 0) { n += bwDraft[j] * x.score; d += bwDraft[j]; } });
+  const v = d ? n / d : null, g = $('#bw-g'), z = $('#bw-z');
+  if (g) g.innerHTML = gauge(v, `Brújula con estos pesos: ${v == null ? 'sin dato' : Math.round(v)} de 100`);
+  if (z) z.textContent = zoneFor('apetito', v);
+});
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (!(el.classList && el.classList.contains('bw-sl')) || !bwDraft) return;
+  const S = settings.get(), sc = ctx().ui.scope, keys = [...document.querySelectorAll('.bw-sl')].map((x) => x.dataset.k);
+  settings.set({ bruW: { ...(S.bruW || {}), [sc]: Object.fromEntries(keys.map((k, j) => [k, Math.round(bwDraft[j] * 10) / 10])) } });
+  bwDraft = null;
+  render();
+});
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (!el) return;
@@ -532,7 +565,7 @@ document.addEventListener('change', (e) => {
 
 function route() {
   const h = (location.hash || '#inicio').slice(1);
-  ui.route = /^(inicio|mercados|riesgo|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
+  ui.route = /^(inicio|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
   if (!sheet.hidden) closeSheet();
   render();
   window.scrollTo(0, 0);

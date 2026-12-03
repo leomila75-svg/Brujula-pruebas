@@ -1,5 +1,5 @@
 // Mercados: calendario económico por región (idea 5) y tasas que descuenta el mercado, «WIRP» (idea 8).
-import { esc, fmt, fmtSigned } from './util.js';
+import { esc, fmt, fmtSigned, infoNote } from './util.js';
 
 const REG = { us: 'EE.UU.', eu: 'Zona euro', cn: 'China', co: 'Colombia', em: 'EM sin China' };
 const CAT = { inflacion: 'Inflación', empleo: 'Empleo', pib: 'PIB', pmi: 'PMI', tasas: 'Tasas' };
@@ -39,8 +39,7 @@ export function calendarCard(c, reg) {
 <span class="cal-v">${right}</span></button></li>`;
   }).join('')}</ul>`).join('') : '<p class="muted">No hay publicaciones de estos indicadores en los próximos días.</p>';
   return `${seg('cal-reg', R, reg, 'Región del calendario')}
-<p class="note pre">Inflación, empleo, PIB, PMI y decisiones de tasas, en hora de Bogotá. Toca un dato para ver su serie.</p>${list}
-<p class="foot">${esc(C.nota || '')}</p>`;
+${list}`;
 }
 const addK = (k, n) => { const d = new Date(k + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
 const perTxt = (p) => (/^\d{4}-\d{2}$/.test(p) ? `${MES[+p.slice(5) - 1]} ${p.slice(0, 4)}` : /^\d{4}-Q\d$/.test(p) ? `T${p.slice(6)} ${p.slice(0, 4)}` : p);
@@ -81,24 +80,32 @@ export function wirpCard(c, sel) {
     const x = R[k];
     if (!x) return '';
     if (k === 'em') {
-      return `<section class="card wirp"><div class="card-h"><h2>${esc(x.nombre)}</h2></div><ul class="wp">${x.paises.map((p) => `<li><span class="wp-p">${esc(p.pais)}</span><span>${p.politica != null ? fmt(p.politica, 2) + ' %' : 'sin dato'}</span><span class="wp-c">${p.mercado_1a != null ? `1 año ${fmt(p.mercado_1a, 2)} % · <b>${fmtSigned(p.cambio_pb, 0)} pb</b>` : '—'}</span></li>`).join('')}</ul>
-<p class="note">${esc(x.nota)} Fuente: ${esc(x.fuente)}.</p></section>`;
+      const n = infoNote(x.nombre, `<p>${esc(x.nota)} Fuente: ${esc(x.fuente)}.</p>`);
+      return `<section class="card wirp"><div class="card-h"><h2>${esc(x.nombre)}${n.btn}</h2></div><ul class="wp">${x.paises.map((p) => `<li><span class="wp-p">${esc(p.pais)}</span><span>${p.politica != null ? fmt(p.politica, 2) + ' %' : 'sin dato'}</span><span class="wp-c">${p.mercado_1a != null ? `1 año ${fmt(p.mercado_1a, 2)} % · <b>${fmtSigned(p.cambio_pb, 0)} pb</b>` : '—'}</span></li>`).join('')}</ul>
+${n.div}</section>`;
     }
     const us = k === 'us';
-    return `<section class="card wirp${sel === k ? ' on' : ''}"><div class="card-h"><h2>${esc(x.nombre)}</h2><span class="badge">Hoy ${esc(x.politica.texto)}</span></div>
-<p class="note pre">Referencia: ${esc(x.referencia.nombre)} ${fmt(x.referencia.valor, 2)} %. ${x.anterior ? 'Datos de la corrida anterior. ' : ''}</p>
+    const n = infoNote(x.nombre, `<p>Referencia: ${esc(x.referencia.nombre)} ${fmt(x.referencia.valor, 2)} %. ${esc(x.nota)} Fuente: ${esc(x.fuente)}.</p>`);
+    return `<section class="card wirp${sel === k ? ' on' : ''}"><div class="card-h"><h2>${esc(x.nombre)}${n.btn}</h2><span class="badge">Hoy ${esc(x.politica.texto)}</span></div>
+${x.anterior ? '<p class="note pre">Datos de la corrida anterior.</p>' : ''}
 <table class="pf-t wp-t"><thead><tr><th></th><th>Tasa</th><th>Cambio</th>${us ? '<th>Alza</th><th>Recorte</th>' : '<th></th>'}</tr></thead><tbody>
 ${x.mercado.map((m) => `<tr><th scope="row">${esc(m.plazo)}</th><td>${fmt(m.tasa, 2)} %</td><td class="${m.cambio_pb > 4 ? 't-neg' : m.cambio_pb < -4 ? 't-pos' : 't-neu'}"><b>${fmtSigned(m.cambio_pb, 0)} pb</b><small>${esc(mov(m.cambio_pb))}</small></td>${us ? `<td>${m.prob_alza} %</td><td>${m.prob_recorte} %</td>` : '<td></td>'}</tr>`).join('')}
-</tbody></table><p class="note">${esc(x.nota)} Fuente: ${esc(x.fuente)}.</p></section>`;
+</tbody></table>${n.div}</section>`;
   };
   const H = [['us', 'EE.UU.'], ['eu', 'Zona euro'], ['co', 'Colombia'], ['cn', 'China']];
   const hk = H.some(([v]) => v === sel) ? sel : 'us';
-  return `<p class="note pre">Lo que descuenta el mercado para la tasa de política de cada región. Cambio frente a la tasa de referencia de hoy: positivo = alzas, negativo = recortes.</p>
-${['us', 'eu', 'co', 'cn', 'em'].map(reg).join('')}
+  return `${['us', 'eu', 'co', 'cn', 'em'].map(reg).join('')}
 <section class="card"><div class="card-h wrap"><h2>Cambio esperado a 12 meses</h2>${seg('wirp-h', H, hk, 'Región del gráfico')}</div>
-<div class="ichart" data-chart="wirp-h" data-v="${hk}" aria-label="Historia del cambio esperado a 12 meses"></div><p class="note">Se acumula un dato por día desde el 1-dic-2026.</p></section>`;
+<div class="ichart" data-chart="wirp-h" data-v="${hk}" aria-label="Historia del cambio esperado a 12 meses"></div></section>`;
 }
 export function wirpSeries(c, k) {
   const h = (c.D.wirp && c.D.wirp.historia_12m) || {};
   return Object.entries(h).filter(([, v]) => v && v[k] != null).map(([d, v]) => [d, v[k]]);
 }
+
+// Notas de método de Mercados (van en la «i» del título).
+export function calNote(c) {
+  const C = c.D.cal;
+  return `<p>Inflación, empleo, PIB, PMI y decisiones de tasas, en hora de Bogotá. Toca un dato para ver su serie.</p>${C && C.nota ? `<p>${esc(C.nota)}</p>` : ''}`;
+}
+export const WIRP_NOTE = '<p>Lo que descuenta el mercado para la tasa de política de cada región. Cambio frente a la tasa de referencia de hoy: positivo = alzas, negativo = recortes.</p><p>El gráfico del cambio esperado a 12 meses acumula un dato por día desde el 1-dic-2026.</p>';

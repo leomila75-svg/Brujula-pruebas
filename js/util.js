@@ -153,3 +153,13 @@ export function avg(arr) {
   const v = arr.filter((x) => x != null && isFinite(x));
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
+
+// Nota metodológica detrás de una «i»: el texto queda oculto en la página y se abre en la hoja inferior.
+// Uso: const n = infoNote('Título', html); poner n.btn junto al título y n.div en cualquier parte de la vista.
+const INFO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.01"/></svg>';
+let infoSeq = 0;
+export function infoNote(title, html) {
+  const id = 'mt' + (++infoSeq);
+  return { btn: `<button type="button" class="ib" data-act="meth" data-v="${id}" data-t="${esc(title)}" aria-label="Cómo se calcula: ${esc(title)}">${INFO_SVG}</button>`,
+    div: `<div class="meth" id="${id}" hidden>${html}</div>` };
+}

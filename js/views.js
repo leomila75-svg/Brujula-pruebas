@@ -4,14 +4,14 @@ import { gauge, spark, zoneBar, riskMatrix, riskRadar, fmtDate } from './charts.
 import { quote, tilesFor, heatmap, PERIODS, VMAX, tagNews, inst, retSeries } from './model.js';
 import { rankedNews } from './lectura.js';
 import { roBar, roDetail } from './riskonoff.js';
-import { HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay } from './indices.js';
+import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay } from './indices.js';
 import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
 import { sinceStrip } from './visita.js';
 import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
 import { regimeOf, regimeCard } from './regimen.js';
-import { calendarCard, wirpCard } from './vista-mercados.js';
-import { pfCfg, compCardPf, retCard } from './vista-portafolio.js';
-import { fmt, fmtSigned, esc, addDays, todayStr, valAt, percentile, diffSince, changeSince, ytdChange, minMaxSince, sma, volPercentile } from './util.js';
+import { calendarCard, wirpCard, calNote, WIRP_NOTE } from './vista-mercados.js';
+import { pfCfg, compCardPf, retCard, methodPf } from './vista-portafolio.js';
+import { infoNote, fmt, fmtSigned, esc, addDays, todayStr, valAt, percentile, diffSince, changeSince, ytdChange, minMaxSince, sma, volPercentile } from './util.js';
 
 const I = {
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.01"/></svg>',
@@ -180,7 +180,8 @@ function compRows(V, kind, max = 99) {
     const d = kind === 'apetito' ? x.d : x.v != null && x.prev != null ? x.v - x.prev : null;
     const dt = d == null || Math.abs(d) < 1 ? '' : `<small class="t-${dTone(kind, d)}">${d > 0 ? '▲' : '▼'}${fmt(Math.abs(d), 0)}</small>`;
     const bar = kind === 'riesgo' ? `r-${riskTone(sc)}` : `z${zIdx(sc)}`;
-    return `<li class="cm"><span class="cm-n"><b>${esc(x.name)}</b><small>${esc(pre + compSub(x, kind))}</small></span><span class="d-bar" aria-hidden="true"><i class="${bar}" style="width:${sc == null ? 0 : Math.max(2, Math.round(sc))}%"></i></span><span class="cm-v">${sc == null ? '—' : fmt(sc, 0)}${dt}</span></li>`;
+    const wt = kind === 'apetito' && x.w != null ? ` · peso ${fmt(x.w * 100, 0)} %` : '';
+    return `<li class="cm"><span class="cm-n"><b>${esc(x.name)}</b><small>${esc(pre + compSub(x, kind) + wt)}</small></span><span class="d-bar" aria-hidden="true"><i class="${bar}" style="width:${sc == null ? 0 : Math.max(2, Math.round(sc))}%"></i></span><span class="cm-v">${sc == null ? '—' : fmt(sc, 0)}${dt}</span></li>`;
   }).join('');
 }
 
@@ -188,17 +189,38 @@ export function brujulaCard(c) {
   const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc);
   let body;
   if (!V || V.value == null) {
-    body = `${gauge(null, 'Brújula sin datos')}<p class="muted center">Se necesitan ${NEED[sc] || NEED.global} para calcular la Brújula${c.ui.hz === 'desde' ? ' desde la fecha elegida' : ''}.</p>`;
+    body = `${gauge(null, 'Brújula sin datos')}${hzSeg(c)}<p class="muted center">Se necesitan ${NEED[sc] || NEED.global} para calcular la Brújula${c.ui.hz === 'desde' ? ' desde la fecha elegida' : ''}.</p>`;
   } else {
-    const live = V.live ? '<span class="live-tag">En vivo</span> ' : '';
+    const live = V.live ? '<span class="live-tag">En vivo</span>' : '';
     body = `<div class="gauge-wrap">${gauge(V.value, `Brújula ${scName}, ${hzName(c.ui.hz)}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div>
-<div class="regime"><strong>${esc(V.zone)}</strong><span class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V))}</span></div>
+<div class="regime"><strong>${esc(V.zone)}</strong>${live}<span class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V))}</span></div>
+${hzSeg(c)}
 <div class="ichart" data-chart="inst" data-kind="apetito" aria-hidden="true"></div>
-<button type="button" class="cm-btn" data-act="pillar" data-v="apetito" aria-label="Ver los componentes de la Brújula"><ul class="cms">${compRows(V, 'apetito')}</ul></button>
-<p class="note">${live}${esc(perText(V.horizon, V).now === 'hoy' ? 'Valor de hoy' : cap(perText(V.horizon, V).now))}. Cada componente se mide como percentil de sus últimos ${YEARS} años; barra más larga = más apetito por riesgo.</p>`;
+<button type="button" class="cm-btn" data-act="pillar" data-v="apetito" aria-label="Ver los componentes de la Brújula"><ul class="cms">${compRows(V, 'apetito')}</ul></button>`;
   }
-  return `<section class="card bru" aria-labelledby="h-bru"><div class="card-h"><h2 id="h-bru">Brújula<span class="h-sub">Apetito por riesgo</span><button type="button" class="ib" data-act="method" aria-label="Cómo se calcula">${I.info}</button></h2></div>
-${scopeChips(c)}${hzSeg(c)}${body}</section>`;
+  return `<section class="card bru" aria-labelledby="h-bru"><div class="card-h"><h2 id="h-bru">Brújula<span class="h-sub">Apetito por riesgo</span><button type="button" class="ib" data-act="bru" aria-label="Cómo se calcula y ponderaciones">${I.info}</button></h2></div>
+${scopeChips(c)}${body}</section>`;
+}
+// Hoja de la Brújula («i»): velocímetro en vivo, ponderaciones ajustables y cómo se calcula.
+export const BRU_METHOD = `<p><b>Qué mide.</b> ¿Qué tan dispuesto está el mercado a asumir riesgo? Cada componente mide aversión al riesgo: volatilidad, diferencial de crédito o monedas refugio.</p>
+<p><b>Cómo se calcula.</b> El nivel de cada componente se ubica como <b>percentil de sus últimos ${YEARS} años</b> (0 = el más bajo del período, 100 = el más alto). La Brújula es <b>100 menos el promedio ponderado</b> de esos percentiles: 100 = calma total, 0 = pánico. Por defecto todos los componentes pesan lo mismo.</p>
+<p><b>Zonas.</b> 0–20 aversión extrema · 20–40 aversión · 40–60 neutral · 60–80 apetito · 80–100 euforia.</p>
+<p><b>Horizontes.</b> Día = el valor de hoy. Semana, Mes, YTD y Desde = promedio de los valores diarios del período (5 sesiones, 21 sesiones, desde el 1 de enero o desde la fecha elegida).</p>
+<p class="muted">Volatilidades realizadas: 21 sesiones, anualizadas. Monedas: desvío frente a su promedio de 1 año. Barra más larga = más apetito por riesgo.</p>`;
+export function bruSheet(c) {
+  const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc);
+  const head = `<h2>Brújula · ${esc(scName)}</h2>`;
+  if (!V || V.value == null) return `${head}<p class="muted">Sin datos suficientes todavía.</p><div class="method">${BRU_METHOD}</div>`;
+  const custom = !!(c.S.bruW && c.S.bruW[sc]);
+  const rows = V.comps.map((x, i) => `<li><span class="bw-h"><label for="bw-${i}">${esc(x.name)}</label><span class="bw-sc" title="Apetito de este componente (0–100)">${x.score == null ? '—' : fmt(x.score, 0)}</span><output id="bwo-${i}">${fmt((x.w || 0) * 100, 0)} %</output></span>
+<input type="range" class="bw-sl" id="bw-${i}" data-i="${i}" data-k="${esc(x.key)}" min="0" max="100" step="1" value="${Math.round((x.w || 0) * 100)}"></li>`).join('');
+  return `<div class="bru-sh">${head}
+<div class="bw-top"><div class="gauge-wrap" id="bw-g">${gauge(V.value, `Brújula ${scName}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div><p class="bw-z"><b id="bw-z">${esc(V.zone)}</b><small>${esc(hzName(c.ui.hz))}</small></p></div>
+<div class="bw-hd"><h3 class="lec-h">Ponderaciones</h3><span class="bw-cols"><span>Apetito</span><span>Peso</span></span></div>
+<ul class="bw">${rows}</ul>
+<div class="btn-row"><button type="button" class="btn sm ghost" data-act="bw-eq"${custom ? '' : ' disabled'}>Pesos iguales</button></div>
+<p class="note">Al mover una barra, las demás se ajustan en proporción para que todo sume 100 %. Los pesos se guardan en este equipo, para ${esc(scName)}, y cambian la Brújula en toda la app.</p>
+<h3 class="lec-h">Cómo se calcula</h3><div class="method">${BRU_METHOD}</div></div>`;
 }
 const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 
@@ -214,8 +236,8 @@ export function instCard(c, kind) {
 <div class="in-top"><b class="in-v z${z}">${Math.round(V.value)}</b><span class="in-z"><strong>${esc(V.zone)}</strong><small class="t-${dTone(kind, V.delta)}">${esc(deltaTxt(V, true))}</small></span></div>
 ${zoneBar(V.value, V.prev, `${K.title}: ${Math.round(V.value)} de 100, ${V.zone}`)}<div class="zb-lab" aria-hidden="true">${ZLAB[kind].map((t) => `<span>${t}</span>`).join('')}</div>
 <div class="ichart sm" data-chart="inst" data-kind="${chartKind(kind)}" aria-hidden="true"></div>
-<button type="button" class="cm-btn" data-act="pillar" data-v="${kind}" aria-label="Ver los componentes de ${K.title}"><ul class="cms">${compRows(V, kind)}</ul></button>
-${V.note ? `<p class="note">${esc(V.note)}</p>` : ''}</section>`;
+${isVal ? `<a class="cm-btn" href="#valoracion" aria-label="Ver Valoración por región"><ul class="cms">${compRows(V, kind)}</ul></a><a class="link block" href="#valoracion">Ver Valoración por región${I.chev}</a>` : `<button type="button" class="cm-btn" data-act="pillar" data-v="${kind}" aria-label="Ver los componentes de ${K.title}"><ul class="cms">${compRows(V, kind)}</ul></button>`}
+</section>`;
 }
 
 // Mapa de riesgos: matriz nivel × cambio (o telaraña del nivel de hoy) y lista de focos.
@@ -272,9 +294,10 @@ ${R.k === 'fecha' ? `<div class="hz-from"><label for="rd-from">Comparar con el</
   // En el inicio, los 4 focos más relevantes (la figura los muestra todos); en Riesgo, la lista completa.
   const rows = F.slice(0, full ? 99 : 4).map((x) => `<li class="fo t-${x.st.tone}"><span class="al-ic">${ST_ICON[x.st.key]}</span><span class="al-b"><span class="al-h"><b>${esc(x.name)}</b><span>${esc(x.st.label)} · ${x.score == null ? '—' : fmt(x.score, 0)}</span></span>
 <span class="al-d">${esc(compSub(x, 'riesgo'))}${x.d == null ? '' : Math.abs(x.d) < 0.5 ? ` · sin cambio${vs}` : ` · ${x.d >= 0 ? '+' : '−'}${fmt(Math.abs(x.d), 0)} pts${vs}`}</span></span></li>`).join('');
-  return `<section class="card mapa" aria-labelledby="h-ros"><div class="card-h"><h2 id="h-ros" class="h-icon">${I.alert}Mapa de riesgos</h2><button type="button" class="badge t-${tone}" data-act="pillar" data-v="riesgo" aria-label="Mapa de riesgos: ${esc(zoneFor('riesgo', V.value))}, ${fmt(V.value, 0)}. Ver detalle">${toneIcon(tone)}${esc(zoneFor('riesgo', V.value))} · ${fmt(V.value, 0)}</button></div>
+  const nt = infoNote('Mapa de riesgos', `<p>${esc(lead)}${V.note ? ' ' + esc(V.note) : ''}</p>${methodPara('Mapa de riesgos')}<p>${esc(EXPL.riesgo)}</p>`);
+  return `<section class="card mapa" aria-labelledby="h-ros"><div class="card-h"><h2 id="h-ros" class="h-icon">${I.alert}Mapa de riesgos${nt.btn}</h2><button type="button" class="badge t-${tone}" data-act="pillar" data-v="riesgo" aria-label="Mapa de riesgos: ${esc(zoneFor('riesgo', V.value))}, ${fmt(V.value, 0)}. Ver detalle">${toneIcon(tone)}${esc(zoneFor('riesgo', V.value))} · ${fmt(V.value, 0)}</button></div>
 <div class="mq-tg">${seg('mapview', [['matriz', 'Matriz'], ['arana', 'Telaraña']], mv, 'Vista del Mapa de riesgos')}</div>${ctl}
-<p class="note pre">${esc(lead)}${V.note ? ' ' + esc(V.note) : ''}</p>
+${nt.div}
 <div class="mq-b"><div class="mq-fig">${fig}</div>
 <ul class="alerts focos">${rows}</ul></div>
 ${full ? '' : `<a class="link block" href="#riesgo">Ver el detalle en Riesgo${I.chev}</a>`}</section>`;
@@ -361,8 +384,9 @@ export function regionesCard(c) {
   const per = c.ui.per;
   const rows = heatmap(c.D, per);
   const [ve, vf] = VMAX[per];
-  return `<section class="card" aria-labelledby="h-reg"><div class="card-h"><h2 id="h-reg">Mapa de regiones</h2>${seg('per', PERIODS.map((p) => [p, p]), per, 'Período')}</div>
-<p class="note pre">Verde: el activo se valoriza. Acciones en moneda local (índices) o en dólares (ETF); divisa frente al USD (en EE.UU., dólar amplio).${per === '1D' && rows.some((r) => r.src === 'fut' || r.src === 'pre') ? ' Fuera del horario de Nueva York se usan futuros y preapertura.' : ''}</p>
+  const rn = infoNote('Mapa de regiones', `<p>Verde: el activo se valoriza. Acciones en moneda local (índices) o en dólares (ETF); divisa frente al USD (en EE.UU., dólar amplio).${per === '1D' && rows.some((r) => r.src === 'fut' || r.src === 'pre') ? ' Fuera del horario de Nueva York se usan futuros y preapertura.' : ''}</p>`);
+  return `<section class="card" aria-labelledby="h-reg"><div class="card-h"><h2 id="h-reg">Mapa de regiones${rn.btn}</h2>${seg('per', PERIODS.map((p) => [p, p]), per, 'Período')}</div>
+${rn.div}
 <div class="hm-wrap"><table class="hm"><thead><tr><th scope="col">Región</th><th scope="col">Acciones</th><th scope="col">Divisa</th></tr></thead><tbody>
 ${rows.map((r) => `<tr><th scope="row">${esc(r.name)}<small>${esc(r.ticker || '')}</small></th>${cell(r.eq, ve)}${cell(r.fx, vf)}</tr>`).join('')}
 </tbody></table></div><div class="legend"><span>▼ Se desvaloriza</span><span class="sw" aria-hidden="true"><i class="hm-dn" style="--a:.42"></i><i class="hm-dn" style="--a:.2"></i><i></i><i class="hm-up" style="--a:.2"></i><i class="hm-up" style="--a:.42"></i></span><span>Se valoriza ▲</span></div></section>`;
@@ -469,8 +493,9 @@ function pulsoCard(c) {
     const inner = `<span class="pz-n">${esc(r.label)}</span>${bar(r)}<span class="pz-v"><b>${esc(fmtMove(r))}</b><small>${fmtSigned(r.z, 1)}σ</small></span>`;
     return `<li>${r.href ? `<a class="pz-row" href="${r.href}" aria-label="${esc(aria)}" title="${esc(aria)}">${inner}</a>` : `<div class="pz-row" aria-label="${esc(aria)}" title="${esc(aria)}">${inner}</div>`}</li>`;
   };
-  return `<section class="card" aria-labelledby="h-pz"><div class="card-h"><h2 id="h-pz">Pulso del día</h2><span class="badge">${up} de ${rows.length} a favor · ${big} inusuales</span></div>
-<p class="note pre">Movimiento de hoy frente a la volatilidad diaria habitual (60 sesiones): la barra mide cuántas desviaciones típicas (σ) se movió. Las líneas tenues marcan ±2σ: más allá, el movimiento es inusual.</p>
+  const pn = infoNote('Pulso del día', `<p>Movimiento de hoy frente a la volatilidad diaria habitual (60 sesiones): la barra mide cuántas desviaciones típicas (σ) se movió. Las líneas tenues marcan ±2σ: más allá, el movimiento es inusual.</p>`);
+  return `<section class="card" aria-labelledby="h-pz"><div class="card-h"><h2 id="h-pz">Pulso del día${pn.btn}</h2><span class="badge">${up} de ${rows.length} a favor · ${big} inusuales</span></div>
+${pn.div}
 <ul class="pz">${rows.map(row).join('')}</ul>
 <div class="pz-axis" aria-hidden="true"><span></span><span class="pz-ticks"><i style="left:0">−4σ</i><i style="left:50%">0</i><i style="left:100%">+4σ</i></span><span></span></div>
 <div class="legend"><span><i class="sw1 t-pos"></i>A favor del activo (para tasas y VIX, cuando bajan)</span><span><i class="sw1 t-neg"></i>En contra</span></div>
@@ -479,16 +504,14 @@ ${stale.length ? `<p class="note">Sin movimiento de hoy todavía: ${esc(stale.jo
 
 export function viewHome(c) {
   // Orden pensado para el iPad (filas parejas); en el celular, CSS reordena en una sola columna.
+  // El Mapa de riesgos, los impulsores y los mercados viven en sus pestañas (Riesgo, El mercado hoy y Noticias, Mercados).
   return `${banner(c)}${sinceStrip(c)}${ticker(c)}${lecturaStrip(c)}${alertStrip(c)}<div class="home-grid">
 <div class="hm-s s-bru">${brujulaCard(c)}</div>
 <div class="hm-s s-ins">${instCard(c, 'tendencia')}${instCard(c, 'valoracion')}</div>
 <div class="hm-s s-pul">${pulsoCard(c)}</div>
-<div class="hm-s s-ros">${mapaCard(c)}</div>
-<div class="hm-s s-reg">${regionesCard(c)}</div>
-<div class="hm-s s-mot">${motoresCard(c)}</div>
-<div class="hm-s s-mer">${mercadosCard(c)}</div></div>
+<div class="hm-s s-reg">${regionesCard(c)}</div></div>
 <div class="inrow rep-go"><a class="btn sm ghost" href="#reporte">Reporte en PDF</a></div>
-<p class="foot">Datos: FRED, Finnhub, Twelve Data, Yahoo Finance, datos.gov.co, Google Noticias y, en Valoración, FactSet, MSCI, Banco de la República, BCE, Bundesbank, Tesoro de EE.UU. y BIS (proceso diario propio${valAge(c) ? `, actualizado ${esc(valAge(c).txt)}` : ''}). Información de mercado, no recomendación de inversión.</p>`;
+<p class="foot">Información de mercado, no recomendación de inversión. Fuentes y metodología en Ajustes.</p>`;
 }
 
 // ---------- Mercados ----------
@@ -496,14 +519,15 @@ const MK_TABS = [['activos', 'Activos'], ['calendario', 'Calendario'], ['tasas',
 export function viewMarkets(c) {
   const mk = MK_TABS.some(([v]) => v === c.S.mk) ? c.S.mk : 'activos';
   const tabs = `<div class="seg mk" role="group" aria-label="Sección de Mercados">${MK_TABS.map(([v, t]) => `<button type="button" data-act="mk" data-v="${v}" aria-pressed="${v === mk}">${esc(t)}</button>`).join('')}</div>`;
-  if (mk === 'calendario') return `<h1 class="page-h">Mercados</h1>${tabs}${calendarCard(c, c.S.calReg || 'todas')}`;
-  if (mk === 'tasas') return `<h1 class="page-h">Mercados</h1>${tabs}${wirpCard(c, c.S.wirpH || 'us')}`;
+  if (mk === 'calendario') { const n = infoNote('Calendario', calNote(c)); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${calendarCard(c, c.S.calReg || 'todas')}`; }
+  if (mk === 'tasas') { const n = infoNote('Tasas esperadas', WIRP_NOTE); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${wirpCard(c, c.S.wirpH || 'us')}`; }
+  const mn = infoNote('Mercados', '<p>S&amp;P 500 y Nasdaq 100: índice durante la sesión de Nueva York y futuro E-mini fuera de ella. Euro Stoxx 50 y Nikkei 225: índice local. China, Emergentes, Latinoamérica y Colombia: ETF de EE.UU., con precio de preapertura desde las 4:00 de Nueva York.</p><p>Fuentes: Yahoo Finance y Finnhub.</p>');
   const ids = tilesFor(c.ui.cls);
-  return `<h1 class="page-h">Mercados</h1>${tabs}${chips(c.ui.cls)}
+  return `<h1 class="page-h">Mercados${mn.btn}</h1>${mn.div}${tabs}${chips(c.ui.cls)}
 <ul class="rows">${ids.map((id) => {
     const q = c.q(id);
     return `<li><a class="row" href="#activo-${id}"><span class="row-n"><b>${esc(q.it.name)}</b><small>${esc(q.it.sub)} · ${esc(asOfText(q))}</small></span>${spark(q.spark, q.tone, 64, 26)}<span class="row-v"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}</span></span></a></li>`;
-  }).join('')}</ul><p class="foot">S&amp;P 500 y Nasdaq 100: índice durante la sesión de Nueva York y futuro E-mini fuera de ella. Euro Stoxx 50 y Nikkei 225: índice local. China, Emergentes, Latinoamérica y Colombia: ETF de EE.UU., con precio de preapertura desde las 4:00 de Nueva York. Fuentes: Yahoo Finance y Finnhub.</p>`;
+  }).join('')}</ul>`;
 }
 
 // ---------- Riesgo ----------
@@ -515,16 +539,16 @@ function compCard(c, kind) {
 }
 export function viewRisk(c) {
   return `<h1 class="page-h">Riesgo<small>${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))}</small></h1>${scopeChips(c)}${hzSeg(c, 'riesgo')}
-${mapaCard(c, true)}${regimeCard(regimeOf(c.D.ret))}<div class="risk-g">${compCard(c, 'apetito')}${compCard(c, 'tendencia')}${compCard(c, 'valoracion')}</div>
-<section class="card"><div class="card-h"><h2>Cómo se calcula</h2></div>${methodHTML()}</section>`;
+${mapaCard(c, true)}${regimeCard(regimeOf(c.D.ret))}`;
 }
 
 // ---------- Noticias ----------
 export function viewNews(c) {
   const st = c.D.status.gnews && c.D.status.gnews.state === 'ok' ? c.D.status.gnews : c.D.status.news;
   const list = rankedNews(c.D, c.S, 40);
-  return `<h1 class="page-h">Noticias</h1>${list.length ? `<div class="news big">${list.map(newsItem).join('')}</div>` : `<p class="muted">${st.state === 'error' ? 'No se pudieron cargar: ' + esc(st.msg) : 'Cargando…'}</p>`}
-<p class="foot">Ordenadas por relevancia: portada de negocios de Google Noticias, búsqueda de mercados en español y Finnhub; suben las que tocan los temas que más se mueven hoy. Los temas se detectan por palabras clave.</p>`;
+  const nn = infoNote('Noticias', '<p>Ordenadas por relevancia: portada de negocios de Google Noticias, búsqueda de mercados en español y Finnhub; suben las que tocan los temas que más se mueven hoy. Los temas se detectan por palabras clave.</p>');
+  return `<h1 class="page-h">Noticias${nn.btn}</h1>${nn.div}${list.length ? `<div class="news big">${list.map(newsItem).join('')}</div>` : `<p class="muted">${st.state === 'error' ? 'No se pudieron cargar: ' + esc(st.msg) : 'Cargando…'}</p>`}
+`;
 }
 
 // ---------- Detalle de un activo ----------
@@ -565,6 +589,11 @@ ${it.manual ? '' : `${seg('range', RANGES.map((r) => [r[0], r[0]]), range, 'Rang
 export const RANGE_DAYS = Object.fromEntries(RANGES);
 
 // ---------- Metodología ----------
+// Párrafo de methodHTML que empieza con <b>título</b> (para la «i» de cada tarjeta).
+function methodPara(title) {
+  const m = methodHTML().match(new RegExp(`<p><b>${title}</b>[\\s\\S]*?</p>`));
+  return m ? m[0] : '';
+}
 export function methodHTML() {
   return `<div class="method">
 <p><b>Una sola vara para todo.</b> Cada indicador se mide cada día como <b>percentil de sus últimos 5 años</b>: 0 es el nivel más bajo del período y 100 el más alto. Cinco años reflejan mejor el régimen actual de tasas e inflación; en Valoración puedes cambiar la ventana a 1, 3 o 10 años. Los spreads de crédito ICE de FRED solo traen 3 años de historia; en ellos el percentil es sobre esos 3 años y se indica en cada componente.</p>
@@ -584,9 +613,9 @@ const EXPL = {
   valoracion: 'Puntaje alto = activos caros frente a su historia. Cada región suma tres tercios: acciones (P/U adelantado; en Colombia, P/U del COLCAP con estimados por empresa), bono soberano a 10 años (tasa baja = bono caro) y moneda frente al dólar (fuerte = cara; en EE.UU., el DXY). Cada uno es el percentil de la ventana elegida; con el selector de activo ves la agregada o cada tercio por separado. Global pondera las regiones por capitalización bursátil.',
   riesgo: 'Cada foco es el percentil de su nivel frente a 5 años (100 = el más alto). La curva entra invertida (más aplanada o invertida = más riesgo); las monedas, como desvío frente a su promedio de 1 año.'
 };
-export function pillarSheet(c, kind) {
+export function pillarSheet(c, kind, opt = {}) {
   const V = vOf(c, kind), K = KIND[kind];
-  if (!V || V.value == null) return kind === 'valoracion' ? `<h2>${esc(K.title)}</h2>${valSel(c)}${valEmpty(c, V)}` : '<p class="muted">Sin datos suficientes.</p>';
+  if (!V || V.value == null) return kind === 'valoracion' ? `<h2>${esc(K.title)}</h2>${opt.noSel ? '' : valSel(c)}${valEmpty(c, V)}` : '<p class="muted">Sin datos suficientes.</p>';
   const Ik = iOf(c, kind);
   const cells = HORIZONS.map(([h, t]) => {
     const H = Ik.byH[h];
@@ -599,17 +628,17 @@ export function pillarSheet(c, kind) {
 <p class="muted">${esc(K.q)}</p>
 <div class="sh-big"><b class="${kind === 'riesgo' ? 'r-' + riskTone(V.value) : 'z' + zIdx(V.value)}">${Math.round(V.value)}</b><span><strong>${esc(kind === 'riesgo' ? zoneFor('riesgo', V.value) : V.zone)}</strong><small>${esc(cap(perText(V.horizon, V).now))} · ${esc(deltaTxt(V))}</small></span></div>
 <div class="sh-hz" aria-label="Valor por horizonte (cambio frente al período anterior)">${cells}</div>
-${kind === 'valoracion' ? valSel(c) : ''}
+${kind === 'valoracion' && !opt.noSel ? valSel(c) : ''}
 <div class="fig sm" data-chart="inst" data-kind="${chartKind(kind)}"></div>
 <h3 class="lec-h">Componentes · ${esc(perText(V.horizon, V).now)}</h3><ul class="cms">${compRows(V, kind)}</ul>
 ${kind === 'valoracion' && V.scope !== 'global' ? valHist(c, V) : ''}
-<p class="muted sm">${esc(EXPL[kind])}${V.note ? ' ' + esc(V.note) : ''}</p>`;
+${opt.noSel ? '' : `<p class="muted sm">${esc(EXPL[kind])}${V.note ? ' ' + esc(V.note) : ''}</p>`}`;
 }
 // Selectores de Valoración: ventana del percentil y moneda nominal o real.
 function valSel(c) {
   const vp = valPart(c.S);
   return `<div class="valsel"><span class="lab">Activo</span>${seg('valpart', VAL_PARTS, vp, 'Valoración por activo')}
-<span class="lab">Ventana</span>${seg('valyears', VAL_YEARS.map((y) => [String(y), y === 1 ? '1 año' : `${y} años`]), String(valYears(c.S)), 'Ventana del percentil')}
+<span class="lab">Comparar con</span>${seg('valyears', VAL_YEARS.map((y) => [String(y), y === 1 ? '1 año' : `${y} años`]), String(valYears(c.S)), 'Horizonte de comparación: últimos años')}
 ${vp === 'all' || vp === 'fx' ? `<span class="lab">Moneda</span>${seg('valfx', [['nominal', 'Nominal'], ['real', 'Real']], valFx(c.S), 'Moneda nominal o real')}` : ''}</div>`;
 }
 // Historia de cada componente en la ventana elegida (nivel, no percentil).
@@ -678,7 +707,10 @@ ${voiceCard(S)}
 <section class="card"><div class="card-h"><h2>Instalar en el celular</h2><button type="button" class="link" data-act="wel-show">Ver la bienvenida</button></div><div class="method">
 <p><b>iPhone o iPad:</b> abre la dirección en Safari, toca Compartir y luego «Agregar a inicio». Abre la app desde el ícono y conecta tus claves aquí.</p>
 <p><b>Android:</b> abre la dirección en Chrome, menú ⋮ y «Instalar app» o «Agregar a la pantalla principal».</p></div></section>
-<section class="card"><div class="card-h"><h2>Metodología</h2></div>${methodHTML()}</section>
+<section class="card" id="metodologia"><div class="card-h"><h2>Metodología</h2></div>${methodHTML()}
+<h3 class="lec-h">Brújula: ponderaciones</h3><div class="method">${BRU_METHOD}</div>
+<h3 class="lec-h">Portafolio</h3>${methodPf()}
+<h3 class="lec-h">Fuentes</h3><div class="method"><p>FRED, Finnhub, Twelve Data, Yahoo Finance, datos.gov.co, Google Noticias y, en Valoración, FactSet, MSCI, Banco de la República, BCE, Bundesbank, Tesoro de EE.UU. y BIS (proceso diario propio${valAge(c) ? `, actualizado ${esc(valAge(c).txt)}` : ''}). Información de mercado, no recomendación de inversión.</p></div></section>
 <div class="inrow"><button type="button" class="btn sm ghost" data-act="clear-cache">Borrar datos en caché</button></div>
 <p class="foot">Brújula de Mercado v${VERSION}. Información de mercado, no recomendación de inversión.</p>`;
 }
@@ -755,13 +787,41 @@ export function welcomeSheet(c, returning = false) {
 <li><b>El mercado hoy</b> (antes «Lectura del día») con el tono del día: Risk on o Risk off, y su intensidad.</li>
 <li><b>Portafolio</b> en cuatro vistas; en el mapa de eficiencia, la gráfica y los controles caben en una sola pantalla.</li>
 <li><b>Nivel de riesgo</b> del portafolio y del benchmark con la escala SRRI (conservador, moderado, agresivo).</li>
+<li><b>Valoración</b> en su propia pestaña: todas las regiones frente a 1, 3, 5 o 10 años de historia.</li>
+<li><b>Brújula</b> con ponderaciones ajustables: toca la «i» junto a su título.</li>
+<li>Metodologías detrás de la «i» de cada tarjeta; el detalle completo, en Ajustes (engranaje arriba a la derecha).</li>
 <li>Ícono de cada medio en Noticias y la brújula de vuelta en el encabezado.</li></ul>` : '';
   return `<div class="wl"><div class="wl-h">${CMP_REP.replace('rep-cmp', 'wl-cmp')}<div><h2>Bienvenido a Brújula de Mercado</h2><p class="muted">El estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.</p></div></div>
 ${news}<h3 class="lec-h">${returning ? 'Para empezar (por si acaso)' : 'Para empezar'}</h3><ol class="wl-steps">
 ${step(1, 'Instala la app', standalone ? '<small>Listo: ya la abriste desde su ícono.</small>' : '<small>iPhone o iPad: en Safari toca Compartir y luego «Agregar a inicio», y ábrela desde ese ícono. Android: en Chrome, menú ⋮ › «Instalar app».</small>')}
-${step(2, 'Conecta los datos', '<small>En Ajustes › Conexiones escribe tus claves gratuitas de FRED, Finnhub y Twelve Data (cada una tiene su enlace para crearla). Sin claves, la app muestra un modo de demostración.</small>')}
+${step(2, 'Conecta los datos', '<small>En Ajustes (el engranaje arriba a la derecha) › Conexiones escribe tus claves gratuitas de FRED, Finnhub y Twelve Data (cada una tiene su enlace para crearla). Sin claves, la app muestra un modo de demostración.</small>')}
 ${step(3, 'Activa las alertas (opcional)', '<small>En Ajustes › Alertas de riesgo toca «Activar y copiar código» y envíale el código a Leonardo. Así te llegan los avisos de volatilidad.</small>')}
 ${step(4, 'Elige tu región y escucha', '<small>En Inicio elige la región en el mapa. Toca «Escuchar» en El mercado hoy para oír el resumen del día.</small>')}
 </ol><div class="btn-row"><a class="btn sm ghost" href="#ajustes" data-act="wel-ok">Ir a Ajustes</a><button type="button" class="btn sm" data-act="wel-ok">Empezar</button></div>
 <p class="note">Información de mercado y herramienta de análisis; no es una recomendación de inversión.</p></div>`;
+}
+
+// ---------- Valoración (pantalla propia) ----------
+// Arriba: qué tan cara está cada región frente a su propia historia (horizonte de comparación elegible: 1, 3, 5 o 10 años),
+// con sus tres partes. Abajo: el detalle de la región elegida (por horizonte, serie, componentes e historia).
+const GRP_SCOPE = { us: 'us', ez: 'eu', cn: 'cn', em: 'em', co: 'colombia' };
+export function viewValuation(c) {
+  const G = c.G, Gv = G && (G.V.valView || G.V.valoracion), vp = valPart(c.S), y = valYears(c.S), sel = c.ui.scope;
+  const nt = infoNote('Valoración', `${methodPara('Valoración')}<p>${esc(EXPL.valoracion)}</p><p><b>Comparar con.</b> Cada parte se ubica como percentil de su propia historia en los últimos 1, 3, 5 o 10 años: 0 = lo más barato del período, 100 = lo más caro. Una ventana corta compara con el régimen reciente; una larga, con el ciclo completo.</p><p><b>Global</b> = promedio de las regiones ponderado por capitalización bursátil (MSCI). Las partes de cada región son las de hoy; el puntaje de la región es el del período elegido.</p>`);
+  const head = `<h1 class="page-h">Valoración${nt.btn}<small>Frente a los últimos ${y} ${y === 1 ? 'año' : 'años'} · ${esc(hzName(c.ui.hz))}</small></h1>${nt.div}${valSel(c)}`;
+  if (!Gv || Gv.value == null) return `${head}${valEmpty(c, Gv)}`;
+  const zcell = (v) => (v == null ? '<span class="vr-c na">—</span>' : `<span class="vr-c z${zIdx(v)}">${fmt(v, 0)}</span>`);
+  const bar = (v) => `<span class="vr-bar" aria-hidden="true"><i class="z${zIdx(v)}" style="width:${v == null ? 0 : Math.max(2, Math.round(v))}%"></i></span>`;
+  const row = (scope, name, v, parts) => `<li><button type="button" class="vr-row" data-act="scope" data-v="${scope}" aria-pressed="${scope === sel}">
+<span class="vr-n"><b>${esc(name)}</b><small>${esc(zoneFor('valoracion', v))}</small></span>${bar(v)}<span class="vr-v z${zIdx(v)}">${v == null ? '—' : fmt(v, 0)}</span>${vp === 'all' ? `<span class="vr-p">${parts}</span>` : ''}</button></li>`;
+  const partsOf = (x) => ['Acciones', 'Bono 10 años', 'Moneda'].map((sn) => { const q = (x.now.parts || []).find((z) => z.sn === sn); return zcell(q && q.p != null ? q.p : null); }).join('');
+  const rows = [row('global', 'Global', Gv.value, `<span class="vr-c na"></span><span class="vr-c na"></span><span class="vr-c na"></span>`)]
+    .concat(Gv.comps.map((x) => row(GRP_SCOPE[x.grp] || 'global', GRP_SCOPE[x.grp] ? scopeName(GRP_SCOPE[x.grp]) : x.sn, x.v, partsOf(x)))).join('');
+  const cols = vp === 'all' ? '<span class="vr-ph"><span>Acc.</span><span>Bonos</span><span>Mon.</span></span>' : '';
+  return `${head}
+<section class="card val-reg"><div class="card-h"><h2>Por región</h2>${cols}</div>
+<ul class="vr">${rows}</ul>
+<div class="zb-lab vr-zl" aria-hidden="true"><span>Barata</span><span>Neutral</span><span>Exigente</span></div>
+<p class="note">Toca una región para ver su detalle. ${vp === 'all' ? 'Las partes son las de hoy.' : ''}</p></section>
+<section class="card val-det">${pillarSheet(c, 'valoracion', { noSel: true })}</section>`;
 }

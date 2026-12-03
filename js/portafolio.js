@@ -385,7 +385,7 @@ export const SRRI_STEPS = [
   { lo: 0.10, hi: 0.15, zone: 2, sub: 0, cls: 5 }, { lo: 0.15, hi: 0.25, zone: 2, sub: 1, cls: 6 }, { lo: 0.25, hi: 0.40, zone: 2, sub: 2, cls: 7 }
 ];
 export const SRRI_ZONES = ['Conservador', 'Moderado', 'Agresivo'];
-export const SRRI_SUBS = ['bajo', 'medio', 'alto'];
+export const SRRI_SUBS = ['Bajo', 'Medio', 'Alto'];
 export function srriStep(vol) {
   if (vol == null || !isFinite(vol)) return null;
   const i = SRRI_STEPS.findIndex((s) => vol < s.hi);

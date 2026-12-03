@@ -265,6 +265,15 @@ function evalDate(D, comps) {
   return last ? lastWk(last) : null;
 }
 const meanOf = (xs) => { const v = xs.filter(ok); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+// Pesos de la Brújula (apetito por riesgo) por región: los elige el usuario; por defecto, iguales.
+// Se guardan en S.bruW[scope][clave] como números relativos; aquí se devuelven normalizados (suman 1).
+export function bruWeights(S, scope, keys) {
+  const raw = (S.bruW && S.bruW[scope]) || {};
+  const w = keys.map((k) => (ok(+raw[k]) && +raw[k] >= 0 ? +raw[k] : 1));
+  const t = w.reduce((a, b) => a + b, 0);
+  return t > 0 ? w.map((x) => x / t) : keys.map(() => 1 / keys.length);
+}
+const wmeanOf = (xs, w) => { let n = 0, d = 0; xs.forEach((x, i) => { if (ok(x) && w[i] > 0) { n += w[i] * x; d += w[i]; } }); return d ? n / d : null; };
 
 function instrument(D, S, scope, kind, only = 'all') {
   const comps = compDefs(D, S, scope, kind, only).filter((c) => c.tf === 'manual' || (c.s && (c.s.length >= 30 || c.building)));
@@ -273,7 +282,8 @@ function instrument(D, S, scope, kind, only = 'all') {
   const d0 = evalDate(D, comps);
   if (!d0 || !comps.length) return null;
   const M = S.manual || {};
-  // Valor diario del instrumento (Apetito = 100 − aversión promedio).
+  const BW = kind === 'apetito' && !grouped ? bruWeights(S, scope, comps.map((c) => c.key)) : null;
+  // Valor diario del instrumento (Apetito = 100 − aversión promedio, ponderada con los pesos elegidos).
   const dayCache = new Map();
   const daily = (d) => {
     if (dayCache.has(d)) return dayCache.get(d);
@@ -291,7 +301,7 @@ function instrument(D, S, scope, kind, only = 'all') {
         if (gm != null && w > 0) { num += w * gm; den += w; }
       }
       m = den ? num / den : null;
-    } else m = meanOf(vals.map((v) => v && v.p));
+    } else m = BW ? wmeanOf(vals.map((v) => v && v.p), BW) : meanOf(vals.map((v) => v && v.p));
     const v = m == null ? null : kind === 'apetito' ? 100 - m : m;
     const r = { v, vals, gv };
     dayCache.set(d, r);
@@ -314,7 +324,7 @@ function instrument(D, S, scope, kind, only = 'all') {
       const ps = w.cur.map((d) => { const x = daily(d).vals[i]; return x && x.p; });
       const pp = w.prev.map((d) => { const x = daily(d).vals[i]; return x && x.p; });
       const now = daily(w.to).vals[i];
-      return { key: c.key, name: c.name, sn: c.sn || c.name, tf: c.tf, short: c.short, v: meanOf(ps), prev: meanOf(pp), now, inv: c.inv,
+      return { key: c.key, name: c.name, sn: c.sn || c.name, tf: c.tf, short: c.short, v: meanOf(ps), prev: meanOf(pp), now, inv: c.inv, w: BW ? BW[i] : null,
         years: c.years, unit: c.unit, vname: c.vname, src: c.src, building: c.building, obs: c.obs, nObs: c.nObs, reg: c.reg, part: c.part };
     });
     byH[h] = { value: cur, prev, delta: cur != null && prev != null ? cur - prev : null, from: w.from, to: w.to, n: w.cur.length, comps: cvals, w };

@@ -1,5 +1,5 @@
 // Pestaña Portafolio: benchmark frente a simulado, rentabilidades, atribución, frontera eficiente y estrés.
-import { esc, fmt, fmtSigned } from './util.js';
+import { esc, fmt, fmtSigned, infoNote } from './util.js';
 import * as P from './portafolio.js';
 import { riskGauge } from './charts.js';
 
@@ -69,12 +69,13 @@ export function viewPortfolio(c) {
   const tab = PF_TABS.some(([v]) => v === st.tab) ? st.tab : 'port';
   const baseName = (P.BASES.find((b) => b[0] === st.base) || P.BASES[0])[1].toLowerCase();
   const tabs = `<div class="seg mk pf-tabs" role="group" aria-label="Sección de Portafolio">${PF_TABS.map(([v, t]) => `<button type="button" data-act="pf-tab" data-v="${v}" aria-pressed="${v === tab}">${esc(t)}</button>`).join('')}</div>`;
-  const head = `<h1 class="page-h pf-h">Portafolio<small>Simulado frente a benchmark · en ${esc(baseName)} · datos al ${esc(fmtD(RT.fin))}</small></h1>${tabs}`;
+  const mn = infoNote('Portafolio', methodPf());
+  let head = `<h1 class="page-h pf-h">Portafolio${mn.btn}<small>Simulado frente a benchmark · en ${esc(baseName)} · datos al ${esc(fmtD(RT.fin))}</small></h1>${tabs}`;
+  head += mn.div;
   if (tab === 'efic') return head + frontCard(c, cfg);
   if (tab === 'atr') return head + attrCard(c, cfg);
   if (tab === 'estres') return head + stressCard(c, cfg);
-  return `${head}${cfgCard(c, cfg)}${riskCard(c, cfg)}${compCardPf(c, cfg)}${retCard(c, cfg)}
-<section class="card"><div class="card-h"><h2>Cómo se calcula</h2></div>${methodPf()}</section>`;
+  return `${head}${cfgCard(c, cfg)}${riskCard(c, cfg)}${compCardPf(c, cfg)}${retCard(c, cfg)}`;
 }
 
 // ---------------------------------------------------------------- nivel de riesgo (SRRI, siempre en pesos)
@@ -88,16 +89,17 @@ export function riskGaugeHtml(c, cfg, wp = null) {
   const { SP, SB } = riskData(c, cfg);
   const vp = P.volOf(SP.S, norm(wp || drag.w || cfg.P.w)), vb = P.volOf(SB.S, norm(cfg.B.w));
   const sp = P.srriStep(vp), sb = P.srriStep(vb);
-  const svg = riskGauge(P.SRRI_STEPS, vp, vb, { label: sp ? sp.label : '—', sub: `${pct(vp)} anual`,
+  const svg = riskGauge(P.SRRI_STEPS, vp, vb, { label: sp ? sp.label : '—', lines: sp ? [P.SRRI_ZONES[sp.zone], P.SRRI_SUBS[sp.sub]] : null, sub: `${pct(vp)} anual`,
     aria: `Nivel de riesgo del simulado: ${sp ? sp.label : 'sin dato'}, volatilidad ${pct(vp)}; benchmark: ${sb ? sb.label : 'sin dato'}, ${pct(vb)}` });
   return { svg, vp, vb, sp, sb };
 }
 function riskCard(c, cfg) {
   const R = riskGaugeHtml(c, cfg), W = riskData(c, cfg).SP;
-  return `<section class="card pf-risk" aria-labelledby="h-rg"><div class="card-h"><h2 id="h-rg">Nivel de riesgo</h2><span class="badge">escala SRRI</span></div>
+  const n = infoNote('Nivel de riesgo', `<p>Volatilidad anual en pesos con retornos semanales de los últimos 5 años (${esc(fmtD(W.from))} a ${esc(fmtD(W.to))}), con la cobertura de cada portafolio. Zonas con la escala SRRI de la regulación europea de fondos: Conservador hasta 5 % (clases 1 a 3), Moderado de 5 % a 10 % (clase 4, en tercios) y Agresivo más de 10 % (clases 5 a 7).</p>`);
+  return `<section class="card pf-risk" aria-labelledby="h-rg"><div class="card-h"><h2 id="h-rg">Nivel de riesgo${n.btn}</h2><span class="badge">escala SRRI</span></div>
 <div id="pf-rg">${R.svg}</div>
 <div class="rg-leg"><span><i class="lp"></i>Simulado: ${esc(R.sp ? R.sp.label : '—')} (${pct(R.vp)})</span><span><i class="lb"></i>Benchmark: ${esc(R.sb ? R.sb.label : '—')} (${pct(R.vb)})</span></div>
-<p class="note">Volatilidad anual en pesos con retornos semanales de los últimos 5 años (${esc(fmtD(W.from))} a ${esc(fmtD(W.to))}), con la cobertura de cada portafolio. Zonas con la escala SRRI de la regulación europea de fondos: Conservador hasta 5 % (clases 1 a 3), Moderado de 5 % a 10 % (clase 4, en tercios) y Agresivo más de 10 % (clases 5 a 7).</p></section>`;
+${n.div}</section>`;
 }
 
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -168,7 +170,8 @@ function attrCard(c, cfg) {
   const wf = [['Asignación en renta variable', byClass.rv], ['Asignación en renta fija', byClass.rf], ['Asignación en efectivo y dólar', byClass.caja], [st.base === 'LOC' ? 'Moneda (no aplica)' : 'Moneda y cobertura', A.fxEff]];
   const mxr = Math.max(1e-6, ...wf.map((x) => Math.abs(x[1])), Math.abs(A.ex));
   const topAlloc = K.map((k, i) => ({ k, a: A.alloc[i] })).filter((x) => Math.abs(x.a) > 1e-5).sort((a, b) => Math.abs(b.a) - Math.abs(a.a)).slice(0, 5);
-  return `<section class="card"><div class="card-h wrap"><h2>Atribución de desempeño</h2>${seg('pf-hza', HZA, st.hzA, 'Horizonte de la atribución')}</div>
+  const an = infoNote('Atribución de desempeño', `<p>Selección: 0 pb, porque el simulado y el benchmark usan los mismos índices en cada bloque. Método Brinson-Fachler sobre retornos en moneda local, con el efecto moneda y cobertura aparte; períodos enlazados con Carino.</p>`);
+  return `<section class="card"><div class="card-h wrap"><h2>Atribución de desempeño${an.btn}</h2>${seg('pf-hza', HZA, st.hzA, 'Horizonte de la atribución')}</div>
 <p class="note">Del ${esc(fmtD(A.from))} al ${esc(fmtD(A.to))}: simulado ${pctS(A.TP, 2)}, benchmark ${pctS(A.TB, 2)}, exceso <b class="t-${tone(A.ex)}">${bp(A.ex)}</b>.</p>
 <h3 class="pf-h3">Absoluta · aporte de cada bloque al simulado</h3>
 <ul class="pf-abs">${absRows || '<li class="muted">Sin aportes en el período.</li>'}</ul>
@@ -177,7 +180,7 @@ function attrCard(c, cfg) {
 <ul class="pf-wf">${wf.map(([n, v]) => `<li><span class="pf-an">${esc(n)}</span><span class="pf-ab">${barOne(v, mxr)}</span><span class="pf-av t-${tone(v)}">${bp(v)}</span></li>`).join('')}
 <li class="tot"><span class="pf-an">Exceso total</span><span class="pf-ab">${barOne(A.ex, mxr)}</span><span class="pf-av t-${tone(A.ex)}"><b>${bp(A.ex)}</b></span></li></ul>
 ${topAlloc.length ? `<p class="note">Mayores efectos de asignación: ${topAlloc.map((x) => `${esc(P.SHORT[x.k])} ${bp(x.a)}`).join(' · ')}.</p>` : ''}
-<p class="note">Selección: 0 pb, porque el simulado y el benchmark usan los mismos índices en cada bloque. Método Brinson-Fachler sobre retornos en moneda local, con el efecto moneda y cobertura aparte; períodos enlazados con Carino.</p></section>`;
+${an.div}</section>`;
 }
 function barOne(v, mx) {
   const w = Math.min(50, Math.abs(v) / mx * 50);
@@ -260,8 +263,8 @@ ${row(L('Tracking error', 'Tracking'), pct(sp.te), NA)}
 ${row(L('Retorno activo', 'Ret. activo'), bp(sp.act), NA)}</tbody></table>`;
 }
 // Nota técnica de la tabla: definiciones de cada cifra y nivel de riesgo SRRI del simulado y del benchmark.
-const SRRI_ROWS = [[1, 'hasta 0,5 %', 'Conservador bajo'], [2, '0,5 % a 2 %', 'Conservador medio'], [3, '2 % a 5 %', 'Conservador alto'],
-  [4, '5 % a 10 %', 'Moderado (en tercios: bajo, medio, alto)'], [5, '10 % a 15 %', 'Agresivo bajo'], [6, '15 % a 25 %', 'Agresivo medio'], [7, 'más de 25 %', 'Agresivo alto']];
+const SRRI_ROWS = [[1, 'hasta 0,5 %', 'Conservador Bajo'], [2, '0,5 % a 2 %', 'Conservador Medio'], [3, '2 % a 5 %', 'Conservador Alto'],
+  [4, '5 % a 10 %', 'Moderado (en tercios: Bajo, Medio, Alto)'], [5, '10 % a 15 %', 'Agresivo Bajo'], [6, '15 % a 25 %', 'Agresivo Medio'], [7, 'más de 25 %', 'Agresivo Alto']];
 export function statsNote(c, cfg, wp) {
   const st = cfg.st, F = frontierData(c, cfg), w = norm(wp || drag.w || cfg.P.w);
   const R = riskGaugeHtml(c, cfg, w), W = riskData(c, cfg).SP;
@@ -350,8 +353,8 @@ function stressCard(c, cfg) {
     return `<tr><th scope="row">${esc(s.name)}<small>${esc(fmtD(s.from))} – ${esc(fmtD(s.to))}${top ? ` · ${top}` : ''}${s.missing.length ? ` · sin dato: ${s.missing.map((k) => esc(P.SHORT[k])).join(', ')}` : ''}</small></th>
 <td class="t-${tone(s.tot)}">${pctS(s.tot, 1)}</td><td class="t-${tone(b.tot)}">${pctS(b.tot, 1)}</td><td class="t-${tone(s.tot - b.tot)}"><b>${bp(s.tot - b.tot)}</b></td></tr>`;
   }).join('');
-  return `<section class="card"><div class="card-h"><h2>Escenarios de estrés</h2></div>
-<p class="note">Lo que habría pasado con los pesos de hoy si se repitieran los movimientos de cada episodio (sin rebalanceo).</p>
+  const sn = infoNote('Escenarios de estrés', '<p>Lo que habría pasado con los pesos de hoy si se repitieran los movimientos de cada episodio (sin rebalanceo). Retorno acumulado de cada portafolio en el episodio; la última columna es la diferencia en puntos básicos.</p>');
+  return `<section class="card"><div class="card-h"><h2>Escenarios de estrés${sn.btn}</h2></div>${sn.div}
 <table class="pf-t pf-r"><thead><tr><th></th><th>Simulado</th><th>Benchmark</th><th>Dif.</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
@@ -377,7 +380,7 @@ export function viewsSheet(c) {
 <ul class="pf-vwl">${rows}</ul><div class="btn-row"><button type="button" class="btn sm ghost" data-act="pf-vval">Tomar de Valoración</button><button type="button" class="btn sm ghost" data-act="pf-vclear">Borrar vistas</button><button type="button" class="btn sm" data-act="pf-vsave">Guardar</button></div>`;
 }
 
-function methodPf() {
+export function methodPf() {
   return `<div class="method"><p><b>Bloques.</b> Acciones y bonos a 10 años de EE.UU., Zona euro, China, EM sin China y Colombia, efectivo en pesos (IBR) y dólar en efectivo (tasa de fondos federales). Acciones con dividendos: S&amp;P 500, Euro Stoxx 50 y MSCI China; EM sin China con el ETF EMXC (y MSCI Emergentes menos China antes de 2017) y COLCAP con un dividendo aproximado. Bonos: retorno total estimado de un bono a 10 años de plazo constante a partir de su tasa diaria (causación, duración y convexidad).</p>
 <p><b>Moneda.</b> En pesos, lo externo cubierto rinde su retorno en dólares más el diferencial IBR − tasa de la Fed, en lugar del movimiento del dólar; el bloque «Dólar» es la exposición cambiaria explícita. En moneda de origen, cada bloque se mide en su propia moneda.</p>
 <p><b>Atribución.</b> Absoluta: aporte de cada bloque (peso × retorno), separando mercado local y moneda. Relativa: asignación Brinson-Fachler por bloque sobre retornos locales, más el efecto moneda y cobertura; los días se enlazan con el método de Carino para que todo sume el exceso del período.</p>
