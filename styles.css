@@ -1108,3 +1108,9 @@ a.drv-n:hover .dn-t, a.drv-n:focus-visible .dn-t { text-decoration: underline; }
 .pv-fx { font-size: 12px; color: var(--t3); margin: 0 0 4px; }
 .pv-of th, .pv-of td { font-size: 12px; padding: 5px 3px; text-align: right; } .pv-of th:first-child { text-align: left; }
 .pv-top li { grid-template-columns: 1fr auto; }
+/* Logos de los medios más grandes (pedido de Leonardo, 3-dic): cuadro redondeado de 46 px en el celular, 52 px en el iPad. */
+.nw { gap: 12px; }
+.nw-ic { width: 46px; height: 46px; border-radius: 12px; margin-top: 2px; }
+.nw-ic::before { font-size: 18px; }
+.nw-ic img { padding: 4px; border-radius: 12px; }
+@media (min-width: 700px) { .nw-ic { width: 52px; height: 52px; border-radius: 13px; } .nw-ic img { padding: 5px; border-radius: 13px; } }
