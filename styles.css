@@ -1099,3 +1099,9 @@ a.drv-n:hover .dn-t, a.drv-n:focus-visible .dn-t { text-decoration: underline; }
   .pv-met .pv-fan { max-width: 560px; }
 }
 @media print { .pv-rep .ichart { height: 190px !important; margin: 4px 0 14px; display: block; position: relative; } .pv-rep .pv-scroll { overflow: visible; } }
+@media (max-width: 699px) {
+  .pv-sim-top { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 0 6px; }
+  .pv-sim-top .pf-stt { font-size: 10px; }
+  .pv-sim-top .pf-stt thead th { font-size: 9.5px; }
+  .pv-sim-top .pf-stt td { padding-left: 3px; }
+}
