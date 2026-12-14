@@ -791,9 +791,11 @@ export function welcomeSheet(c, returning = false) {
 <li><b>Portafolio</b> en cuatro vistas; en el mapa de eficiencia, la gráfica y los controles caben en una sola pantalla.</li>
 <li><b>Nivel de riesgo</b> del portafolio y del benchmark con la escala SRRI (conservador, moderado, agresivo).</li>
 <li><b>Valoración</b> en su propia pestaña: todas las regiones frente a 1, 3, 5 o 10 años de historia.</li>
+<li><b>Mis PV</b> (prototipo): Pensiones Voluntarias de Porvenir con un cliente de ejemplo: saldo, riesgo frente al perfil, desempeño, simulador de aportes, metas e informe en PDF.</li>
+<li>Logo de cada medio en Noticias.</li>
 <li><b>Brújula</b> con ponderaciones ajustables: toca la «i» junto a su título.</li>
 <li>Metodologías detrás de la «i» de cada tarjeta; el detalle completo, en Ajustes (engranaje arriba a la derecha).</li>
-<li>Ícono de cada medio en Noticias y la brújula de vuelta en el encabezado.</li></ul>` : '';
+<li>La brújula de vuelta en el encabezado.</li></ul>` : '';
   return `<div class="wl"><div class="wl-h">${CMP_REP.replace('rep-cmp', 'wl-cmp')}<div><h2>Bienvenido a Brújula de Mercado</h2><p class="muted">El estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.</p></div></div>
 ${news}<h3 class="lec-h">${returning ? 'Para empezar (por si acaso)' : 'Para empezar'}</h3><ol class="wl-steps">
 ${step(1, 'Instala la app', standalone ? '<small>Listo: ya la abriste desde su ícono.</small>' : '<small>iPhone o iPad: en Safari toca Compartir y luego «Agregar a inicio», y ábrela desde ese ícono. Android: en Chrome, menú ⋮ › «Instalar app».</small>')}

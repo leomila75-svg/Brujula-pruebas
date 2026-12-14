@@ -14,8 +14,9 @@ import { VAPID_PUBLIC } from './config.js';
 import { snapshot, dismissSince } from './visita.js';
 import { viewPortfolio, cumSeries, editSheet, viewsSheet, pfCfg, pfState, frontierData, frontSvg, kpis, kpisAll, moveSlider, drag, riskGaugeHtml, statsTable, statsNote, frontH } from './vista-portafolio.js';
 import * as PF from './portafolio.js';
-import { viewMisPV, viewPvReport, pvState, simTop, goalTop, prodSheet, asesorSheet, asesorText, pvValSeries, money } from './mispv.js';
-import { pvModel } from './mispv-motor.js';
+import { viewMisPV, viewPvReport, pvState, simTop, goalTop, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide } from './mispv.js';
+import { PV, parseMine } from './mispv-motor.js';
+import { viewTaylor, tmState, tmModel, estTop, tmCumSeries } from './taylor.js';
 import { regimeOf } from './regimen.js';
 import { seriesSheet, calSeries, wirpSeries } from './vista-mercados.js';
 import { smaSeries, sliceDays, fmt, esc } from './util.js';
@@ -97,7 +98,7 @@ function doRender() {
   const S = settings.get();
   document.documentElement.dataset.cvd = S.cvd ? '1' : '0';
   const r = ui.route;
-  const active = r.startsWith('activo-') ? 'mercados' : r === 'informe-pv' ? 'mispv' : r;
+  const active = r.startsWith('activo-') ? 'mercados' : r === 'informe-pv' || r === 'taylor' ? 'mispv' : r;
   document.querySelectorAll('.tabs a, .top-r a[data-tab]').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === active ? 'page' : 'false'));
   // No re-renderizar Ajustes mientras se escribe en un campo.
   if (r === 'ajustes' && view.dataset.route === 'ajustes' && document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
@@ -111,6 +112,7 @@ function doRender() {
   else if (r === 'riesgo') html = viewRisk(c);
   else if (r === 'valoracion') html = viewValuation(c);
   else if (r === 'mispv') html = viewMisPV(c);
+  else if (r === 'taylor') html = viewTaylor(c);
   else if (r === 'informe-pv') html = viewPvReport(c, CMP_REP);
   else if (r === 'noticias') html = viewNews(c);
   else if (r === 'ajustes') html = viewSettings(c);
@@ -154,7 +156,11 @@ function mountCharts(c, root) {
   root.querySelectorAll('[data-chart="pv-val"]').forEach((el) => {
     const S = pvValSeries(c);
     if (!S) return;
-    mountLine(el, { s: S.s, ma: S.a, fmtV: (v) => `$ ${fmt(v, 1)} M`, label: 'Valor de tu PV y aportes netos, millones de pesos' });
+    mountLine(el, { s: S.s, ma: S.a, fmtV: (v) => (S.hide ? fmt(v, 1) : `$ ${fmt(v, 1)} M`), label: S.hide ? 'Valor del PV, base 100' : 'Valor del PV, millones de pesos' });
+  });
+  root.querySelectorAll('[data-chart="tm-cum"]').forEach((el) => {
+    const T = tmCumSeries(c);
+    if (T) mountLine(el, { s: T.s, ma: T.b, fmtV: (v) => fmt(v, 1), label: 'Valor de 100 invertidos: portafolio y benchmark' });
   });
   root.querySelectorAll('[data-chart="pf-cum"]').forEach((el) => {
     if (!c.D.ret) return;
@@ -292,7 +298,38 @@ document.addEventListener('click', async (e) => {
     if (navigator.share) { try { await navigator.share({ title: 'Mi PV', text }); } catch (e) { /* cancelado */ } }
     else if (navigator.clipboard) { try { await navigator.clipboard.writeText(text); toast('Resumen copiado.'); } catch (e) { toast('Selecciona y copia el resumen.'); } }
   }
-  else if (act === 'pv-mix') { setPv({ alloc: v === 'igual' ? [25, 25, 25, 25] : null }); pvDraft = null; render(); }
+  else if (act === 'pv-mix') {
+    const c = ctx(), M = pvModelFor(c);
+    if (v === 'igual' && M) { const sh = pvShown(M, pvState(c.S)), a = PV.map((_, i) => (sh.includes(i) ? 100 / sh.length : 0)); setPv({ alloc: a }); } else setPv({ alloc: null });
+    pvDraft = null; render();
+  }
+  else if (act === 'tm-tab') { setTm({ tab: v }); tmDraft = null; render(); window.scrollTo(0, 0); }
+  else if (act === 'tm-per') { setTm({ per: v }); render(); }
+  else if (act === 'tm-mode') { setTm({ mode: v }); render(); }
+  else if (act === 'tm-reset') { setTm({ w: null }); tmDraft = v === 'bench' ? [5, 40, 25, 5, 25] : null; if (tmDraft) setTm({ w: tmDraft.map((x) => x / 100) }); tmDraft = null; render(); }
+  else if (act === 'pv-add') { const st = pvState(settings.get()); if (!st.add.includes(+v)) setPv({ add: [...st.add, +v] }); pvDraft = null; render(); }
+  else if (act === 'pv-cli') { openSheet(clientSheet(ctx()), null); }
+  else if (act === 'pv-pick') { setPv({ cli: v, alloc: null, add: [] }); pvDraft = null; closeSheet(); render(); }
+  else if (act === 'pv-hide') { const st = pvState(settings.get()); setPv({ hide: !st.hide }); setHide(!st.hide); render(); if (!sheet.hidden && $('#sheet-body .pv-sw')) $('#sheet-body').innerHTML = clientSheet(ctx()); }
+  else if (act === 'pv-demo') { const st = pvState(settings.get()); setPv({ demo: !st.demo }); pvDraft = null; render(); $('#sheet-body').innerHTML = clientSheet(ctx()); }
+  else if (act === 'pv-perfil') { const S = settings.get(), mia = (S.pv || {}).mia; if (mia) { setPv({ mia: { ...mia, perfil: +v } }); render(); $('#sheet-body').innerHTML = clientSheet(ctx()); } }
+  else if (act === 'pv-manual') { openSheet(manualSheet(ctx()), null); }
+  else if (act === 'pv-save') {
+    const saldos = {};
+    document.querySelectorAll('.pvm').forEach((x) => { const n = parseFloat(String(x.value).replace(',', '.')); if (n > 0) saldos[x.dataset.id] = n * 1e6; });
+    if (!Object.keys(saldos).length) { toast('Escribe al menos un saldo.'); return; }
+    const num = (id) => { const n = parseFloat(String(($('#' + id) || {}).value || '').replace(',', '.')); return isFinite(n) ? n : null; };
+    const old = (settings.get().pv || {}).mia || {};
+    const apo = num('pvm-apo'), ret = num('pvm-ret'), val = num('pvm-val'), ren = num('pvm-ren'), ini = ($('#pvm-ini') || {}).value || null;
+    const resumen = apo != null || ren != null ? { inicio: ini, aportes: (apo || 0) * 1e6, retiros: -Math.abs(ret || 0) * 1e6, valorizacion: val != null ? val * 1e6 : null, beneficio: old.resumen ? old.resumen.beneficio : null, rent: ren != null ? ren / 100 : null } : null;
+    setPv({ mia: { fecha: ($('#pvm-fecha') || {}).value || null, perfil: old.perfil == null ? null : old.perfil, saldos, resumen }, cli: 'mia', demo: false, alloc: null, add: [] });
+    pvDraft = null; closeSheet(); render(); toast('Guardado solo en este teléfono.');
+  }
+  else if (act === 'pv-del') {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Toca otra vez para borrar'; return; }
+    const S = settings.get(), pv = { ...(S.pv || {}) }; delete pv.mia; if (pv.cli === 'mia') delete pv.cli; settings.set({ pv });
+    pvDraft = null; closeSheet(); render(); toast('Tus datos se borraron de este teléfono.');
+  }
   else if (act === 'bru') { const c = ctx(); bwDraft = null; openSheet(bruSheet(c), 'bru', c); }
   else if (act === 'bw-eq') { const S = settings.get(), W = { ...(S.bruW || {}) }; delete W[ctx().ui.scope]; settings.set({ bruW: W }); bwDraft = null; render(); }
   else if (act === 'close-sheet') closeSheet();
@@ -439,6 +476,7 @@ function fitFront() {
 }
 window.addEventListener('resize', () => { if (ui.route === 'portafolio') { frontH.w = 0; fitFront(); } });
 // ---------- Portafolio ----------
+function setTm(patch) { const S = settings.get(); settings.set({ tm: { ...(S.tm || {}), ...patch } }); }
 function setPv(patch) { const S = settings.get(); settings.set({ pv: { ...(S.pv || {}), ...patch } }); }
 function setPf(patch) { const S = settings.get(); settings.set({ pf: { ...pfState(S), ...patch } }); }
 let pfUndo = null;           // pesos del simulado al empezar a mover los controles («Volver al actual»)
@@ -518,21 +556,23 @@ function edSum() {
 let pfRaf = 0;
 // Mis PV: simulador de aporte y metas (se actualizan en vivo; se guardan al soltar).
 let pvDraft = null;
+// Del borrador de las barras visibles al reparto completo (una posición por portafolio).
+function pvFull(sl, d) { const a = PV.map(() => 0); sl.forEach((x, j) => { a[+x.dataset.i] = d[j]; }); return a; }
 function pvLive(el) {
-  const c = ctx(), M = pvModel(c.D);
+  const c = ctx(), M = pvModelFor(c);
   if (!M) return false;
   const st = pvState(c.S);
   if (el.classList.contains('pv-sl')) {
     const sl = [...document.querySelectorAll('.pv-sl')];
-    pvDraft = moveWeights(pvDraft || sl.map((x) => +x.value), +el.dataset.i, +el.value);
-    sl.forEach((x, j) => { if (x !== el) x.value = String(Math.round(pvDraft[j])); const o = $('#pvo-' + j); if (o) o.textContent = `${Math.round(pvDraft[j])} %`; });
+    pvDraft = moveWeights(pvDraft || sl.map((x) => +x.value), +el.dataset.j, +el.value);
+    sl.forEach((x, j) => { if (x !== el) x.value = String(Math.round(pvDraft[j])); const o = $('#pvo-' + x.dataset.i); if (o) o.textContent = `${Math.round(pvDraft[j])} %`; });
     const amt = +($('#pv-amt') || {}).value || st.amt;
-    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt, alloc: pvDraft });
+    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt, alloc: pvFull(sl, pvDraft) });
     return true;
   }
   if (el.id === 'pv-amt') {
     $('#pv-amto').textContent = money(+el.value);
-    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt: +el.value, alloc: pvDraft || st.alloc });
+    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt: +el.value, alloc: pvDraft ? pvFull([...document.querySelectorAll('.pv-sl')], pvDraft) : st.alloc });
     return true;
   }
   if (el.classList.contains('pvg')) {
@@ -543,13 +583,37 @@ function pvLive(el) {
   }
   return false;
 }
+// Mi Taylor Made: simulador táctico (las demás clases se ajustan en proporción; suman 100 %).
+let tmDraft = null;
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!(el && el.classList && el.classList.contains('tm-sl'))) return;
+  const c = ctx(), M = tmModel(c.D); if (!M) return;
+  const sl = [...document.querySelectorAll('.tm-sl')];
+  tmDraft = moveWeights(tmDraft || sl.map((x) => +x.value), +el.dataset.i, +el.value);
+  sl.forEach((x, j) => { if (x !== el) x.value = String(Math.round(tmDraft[j])); const o = $('#tmo-' + j); if (o) o.textContent = `${Math.round(tmDraft[j])} %`; });
+  $('#tm-est-top').innerHTML = estTop(M, tmState(c.S), tmDraft.map((x) => x / 100));
+});
+document.addEventListener('change', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('tm-sl') && tmDraft) { setTm({ w: tmDraft.map((x) => Math.round(x * 10) / 1000) }); tmDraft = null; render(); } });
 document.addEventListener('input', (e) => { const el = e.target; if (el && el.classList && (el.classList.contains('pv-sl') || el.classList.contains('pvg') || el.id === 'pv-amt')) pvLive(el); });
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (!el || !el.classList) return;
-  if (el.classList.contains('pv-sl') && pvDraft) setPv({ alloc: pvDraft.map((x) => Math.round(x * 10) / 10) });
+  if (el.classList.contains('pv-sl') && pvDraft) setPv({ alloc: pvFull([...document.querySelectorAll('.pv-sl')], pvDraft).map((x) => Math.round(x * 10) / 10) });
   else if (el.id === 'pv-amt') setPv({ amt: +el.value });
-  else if (el.classList.contains('pvg')) setPv({ goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value });
+  else if (el.classList.contains('pvg')) { const S = settings.get(), id = pvState(S).cli.id; setPv({ metas: { ...((S.pv || {}).metas || {}), [id]: { goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value } } }); }
+  else if (el.id === 'pv-file' && el.files && el.files[0]) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const r = parseMine(String(fr.result || ''));
+      if (r.error) { toast(r.error); return; }
+      const old = (settings.get().pv || {}).mia || {};
+      setPv({ mia: { ...r.mia, perfil: r.mia.perfil == null ? (old.perfil == null ? null : old.perfil) : r.mia.perfil }, cli: 'mia', demo: false, alloc: null, add: [] });
+      pvDraft = null; closeSheet(); render();
+      toast(r.unknown.length ? `Cargado. No reconocí: ${r.unknown.join(', ')}.` : 'Cargado. Tus datos quedan solo en este teléfono.');
+    };
+    fr.readAsText(el.files[0]);
+  }
 });
 // Ponderaciones de la Brújula: al mover una barra, las demás se ajustan en proporción (suman 100 %).
 let bwDraft = null;
@@ -620,7 +684,7 @@ document.addEventListener('change', (e) => {
 
 function route() {
   const h = (location.hash || '#inicio').slice(1);
-  ui.route = /^(inicio|mispv|informe-pv|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
+  ui.route = /^(inicio|mispv|taylor|informe-pv|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
   if (!sheet.hidden) closeSheet();
   render();
   window.scrollTo(0, 0);
