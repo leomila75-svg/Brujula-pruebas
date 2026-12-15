@@ -5,6 +5,7 @@ import { esc, fmt, fmtSigned, infoNote } from './util.js';
 import { riskGauge } from './charts.js';
 import * as P from './portafolio.js';
 import { moduleSwitch } from './taylor.js';
+import { hoyCard, whatIf, probLabel, goalBase, xray, quizSheet, PERFIL_RANGO, taxTop, TAX_NOTE } from './mispv-extra.js';
 import { PV, PV_IDX, DEMO, pvModel, mixStats, clientReturn, mixReturn, unitReturn, cashReturn, PERIODS, goalSim, FICHA_FECHA, currentClient, clientList, myClient } from './mispv-motor.js';
 
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -21,17 +22,26 @@ const moneyS = (v) => (v == null || !isFinite(v) ? '—' : HIDE ? '•••' : 
 const tone = (x) => (x == null ? 'neu' : x > 0.0005 ? 'pos' : x < -0.0005 ? 'neg' : 'neu');
 const seg = (act, opts, cur, label) => `<div class="seg sm" role="group" aria-label="${esc(label)}">${opts.map(([v, t]) =>
   `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('')}</div>`;
-const PERFIL = ['Conservador', 'Moderado', 'Agresivo'];
+export const PERFIL = ['Conservador', 'Moderado', 'Agresivo'];
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.3 4.2M6.2 6.3C3.6 8.1 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
 export const PV_TABS = [['res', 'Resumen'], ['des', 'Desempeño'], ['sim', 'Simular'], ['met', 'Metas']];
 export function pvState(S) {
-  const st = S.pv || {}, cli = currentClient(S);
+  const st = S.pv || {};
+  let cli = currentClient(S);
   const alloc = Array.isArray(st.alloc) && st.alloc.length === PV.length ? st.alloc : null;
-  const g = (st.metas || {})[cli.id] || {};
-  return { cli, tab: PV_TABS.some(([v]) => v === st.tab) ? st.tab : 'res', per: PERIODS.some(([v]) => v === st.per) ? st.per : '1A',
+  // Metas: varias por cliente (Fintual); cada una con su monto, plazo, aporte y fuente (todo el PV o un portafolio).
+  const raw = (st.metas || {})[cli.id] || {};
+  const list = Array.isArray(raw.list) && raw.list.length ? raw.list
+    : [{ n: 'Retiro', goal: +raw.goal > 0 ? +raw.goal : cli.meta.goal, years: +raw.years > 0 ? +raw.years : cli.meta.years, monthly: raw.monthly != null ? +raw.monthly : cli.meta.monthly, mp: -1 }];
+  const sel = Math.min(list.length - 1, Math.max(0, +raw.sel || 0)), g = list[sel];
+  const perf = (st.perfiles || {})[cli.id];
+  if (perf != null && cli.id !== 'mia') cli = { ...cli, perfil: perf };
+  const tx = st.tx || {};
+  return { cli, metas: list, sel, mp: g.mp != null ? +g.mp : -1, gname: g.n || 'Meta',
+    tx: { ing: +tx.ing > 0 ? +tx.ing : 15e6, apo: tx.apo != null ? +tx.apo : 2e6, otr: tx.otr != null ? +tx.otr : 0 }, tab: PV_TABS.some(([v]) => v === st.tab) ? st.tab : 'res', per: PERIODS.some(([v]) => v === st.per) ? st.per : '1A',
     amt: +st.amt > 0 ? +st.amt : 10e6, alloc, add: Array.isArray(st.add) ? st.add.filter((i) => PV[i]) : [],
     goal: +g.goal > 0 ? +g.goal : cli.meta.goal, years: +g.years > 0 ? +g.years : cli.meta.years, monthly: g.monthly != null ? +g.monthly : cli.meta.monthly,
     hide: !!st.hide, demo: !!st.demo };
@@ -122,16 +132,19 @@ ${R ? `<span class="t-${tone(gain)}">${moneyS(gain)} de valorización desde ${es
   const n2 = infoNote('El PV por dentro', '<p>Suma lo que hay dentro de cada portafolio, ponderado por el saldo en cada uno, con la composición publicada por Porvenir. Dólar sin cubrir: la parte del PV que sube o baja con el dólar frente al peso. Concentración: el portafolio con más saldo. Peor caída: la del peor episodio histórico de estrés con la composición de hoy.</p>');
   const conc = X.top.i >= 0 ? `<div><dt>Mayor concentración</dt><dd>${pct(X.top.x, 0)}</dd><small>${esc(PV[X.top.i].short)}</small></div>` : '';
   return `<section class="card pv-hero">${hero}</section>
+${hoyCard(c, M, !HIDE, moneyS)}
 <section class="card pv-risk"><div class="card-h"><h2>Nivel de riesgo${n1.btn}</h2></div>${n1.div}
 <div class="pv-rg">${gaugeOf(X, null, `Nivel de riesgo del PV: ${X.step ? X.step.label : 'sin dato'}, volatilidad ${pct(X.vol)}`)}</div>
-<p class="pv-al al-${A.k}"><span>${ALIGN_IC[A.k]}</span><b>${esc(A.t)}</b><small>${esc(A.d)}</small></p></section>
+<p class="pv-al al-${A.k}"><span>${ALIGN_IC[A.k]}</span><b>${esc(A.t)}</b><small>${esc(A.d)}${st.cli.perfil != null ? ` Rango de comodidad: ${esc(PERFIL_RANGO[st.cli.perfil])}.` : ''}</small></p>
+<button type="button" class="link block pv-qlink" data-act="pv-quiz">¿Cuál es mi perfil? Responde 5 preguntas${'›'}</button></section>
 <section class="card"><div class="card-h"><h2>Por producto</h2><span class="badge">${PV.filter((_, i) => M.held[i]).length} portafolios</span></div>
 <ul class="pv-rows">${rows}</ul>${others ? `<p class="pv-oth"><small>También disponibles:</small>${others}</p>` : ''}</section>
 <section class="card"><div class="card-h"><h2>El PV por dentro${n2.btn}</h2></div>${n2.div}
 <div class="pv-in"><span class="pv-in-t">Por clase de activo</span>${stack([[X.rv, 'k-rv'], [X.rf, 'k-rf'], [X.liq, 'k-lq']])}${lg([[X.rv, 'k-rv', 'Renta variable'], [X.rf, 'k-rf', 'Renta fija'], [X.liq, 'k-lq', 'Liquidez']])}</div>
 <div class="pv-in"><span class="pv-in-t">Por origen</span>${stack([[X.co, 'k-co'], [X.ext, 'k-ex']])}${lg([[X.co, 'k-co', 'Colombia'], [X.ext, 'k-ex', 'Exterior']])}</div>
 <dl class="pv-kp sm pv-kp4"><div><dt>Dólar sin cubrir</dt><dd>${pct(X.usd, 0)}</dd></div><div><dt>Rentabilidad esperada</dt><dd>${pct(X.mu)}</dd></div>
-<div><dt>Peor caída en estrés</dt><dd class="t-neg">${X.worst ? pctS(X.worst.tot, 0) : '—'}</dd><small>${X.worst ? esc(X.worst.cod) : ''}</small></div>${conc}</dl></section>
+<div><dt>Peor caída en estrés</dt><dd class="t-neg">${X.worst ? pctS(X.worst.tot, 0) : '—'}</dd><small>${X.worst ? esc(X.worst.cod) : ''}</small></div>${conc}</dl>
+${xray(M, X, money, HIDE)}</section>
 <div class="btn-row pv-btns"><a class="btn sm" href="#informe-pv">Informe en PDF</a><button type="button" class="btn sm ghost" data-act="pv-asesor">Hablar con mi asesor</button></div>`;
 }
 
@@ -210,6 +223,14 @@ ${row(`Peor caída`, pctS(R.X0.worst && R.X0.worst.tot, 0), pctS(R.X1.worst && R
 ${row('% renta var.', pct(R.X0.rv, 0), pct(R.X1.rv, 0))}
 ${row('% USD s/cub.', pct(R.X0.usd, 0), pct(R.X1.usd, 0))}</tbody></table>`;
 }
+function taxCard(st) {
+  const n = infoNote('Beneficio tributario', TAX_NOTE);
+  const sl = (id, lab, min, max, step, v) => `<li><span class="pf-slh"><label for="${id}">${lab}</label><output id="${id}-o">${money(v)}</output></span><input type="range" class="pvt" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"></li>`;
+  return `<section class="card pv-tx"><div class="pv-sim-h"><h2>¿Cuánto me ahorro en impuestos?${n.btn}</h2></div>${n.div}
+<div id="pv-tx-top">${taxTop(st.tx, money)}</div>
+<ul class="pf-sls pv-gls">${sl('pvt-ing', 'Ingreso laboral mensual', 2e6, 80e6, 5e5, st.tx.ing)}${sl('pvt-apo', 'Aporte mensual al PV', 0, 30e6, 1e5, st.tx.apo)}${sl('pvt-otr', 'Otras deducciones al mes', 0, 10e6, 1e5, st.tx.otr)}</ul>
+<p class="note">Estimación con las reglas de 2026 para un asalariado. Reglas por validar con el área tributaria; no es asesoría tributaria.</p></section>`;
+}
 function simular(c, M, st) {
   const R = simCalc(M, st), shown = pvShown(M, st);
   const sl = shown.map((i, j) => { const p = PV[i]; return `<li><span class="pf-slh"><label for="pvs-${i}"><i class="pv-dot pv-c${i}"></i>${esc(p.short)}</label><output id="pvo-${i}">${fmt(R.a[i] * 100, 0)} %</output></span>
@@ -222,13 +243,13 @@ function simular(c, M, st) {
 <input type="range" id="pv-amt" min="500000" max="100000000" step="500000" value="${st.amt}"></div>
 <ul class="pf-sls pv-sls">${sl}</ul>
 ${more ? `<p class="pv-oth pv-add"><small>Agregar:</small>${more}</p>` : ''}
-<div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="hoy">Como la mezcla de hoy</button><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="igual">Repartir igual</button></div></section>`;
+<div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="hoy">Como la mezcla de hoy</button><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="igual">Repartir igual</button></div></section>${taxCard(st)}`;
 }
 
 // ---------------------------------------------------------------- Metas
 export function goalTop(M, st) {
-  const X = mixStats(M, M.share), G = goalSim(M.total, st.monthly, st.years, X.mu, X.vol, st.goal);
-  const W = 340, H = 150, L = 46, R = 8, T = 10, B = 22;
+  const GB = goalBase(M, st.mp), G = goalSim(GB.v0, st.monthly, st.years, GB.mu, GB.vol, st.goal);
+  const W = 340, H = 100, L = 46, R = 8, T = 10, B = 22;
   const top = Math.max(st.goal * 1.12, ...G.band.map((b) => b.p90)) || 1;
   const x = (y) => L + y / st.years * (W - L - R), yv = (v) => T + (1 - v / top) * (H - T - B);
   const area = `M${G.band.map((b) => `${x(b.y).toFixed(1)} ${yv(b.p90).toFixed(1)}`).join('L')}L${G.band.slice().reverse().map((b) => `${x(b.y).toFixed(1)} ${yv(b.p10).toFixed(1)}`).join('L')}Z`;
@@ -241,21 +262,26 @@ export function goalTop(M, st) {
   const end = G.band[G.band.length - 1], prob = G.prob;
   const pt = prob >= 0.75 ? 'pos' : prob >= 0.5 ? 'warn' : 'neg';
   const goalT = HIDE ? 'la meta' : money(st.goal);
-  return `<div class="pv-goal-h"><div class="pv-prob t-${pt}"><b>${fmt(prob * 100, 0)} %</b><small>probabilidad de llegar a ${goalT} en ${st.years} ${st.years === 1 ? 'año' : 'años'}</small></div>
+  return `<div class="pv-goal-h"><div class="pv-prob t-${pt}"><b>${fmt(prob * 100, 0)} %</b><small>probabilidad <em>${probLabel(prob)}</em> de llegar a ${goalT} en ${st.years} ${st.years === 1 ? 'año' : 'años'}</small></div>
 <dl class="pv-kp sm"><div><dt>Escenario medio</dt><dd>${money(end.p50)}</dd></div><div><dt>Escenario bajo</dt><dd>${money(end.p10)}</dd></div><div><dt>Aportaría</dt><dd>${money(end.aport)}</dd></div></dl></div>
 <svg class="pv-fan" viewBox="0 0 ${W} ${H}" role="img" aria-label="Proyección del PV: escenarios entre el 10 % y el 90 %, escenario medio y meta">${gy.join('')}${gx.join('')}
 <path d="${area}" class="pv-band"/><path d="${apo}" class="pv-apo"/><path d="${med}" class="pv-med"/>
 <line x1="${L}" x2="${W - R}" y1="${yv(st.goal).toFixed(1)}" y2="${yv(st.goal).toFixed(1)}" class="pv-goal"/><text x="${W - R - 2}" y="${(yv(st.goal) - 4).toFixed(1)}" class="pv-goal-t" text-anchor="end">Meta${HIDE ? '' : ' ' + money(st.goal)}</text>
 ${HIDE ? '' : `<text x="${L + 2}" y="${T + 9}" class="c-xlab">millones de pesos</text>`}</svg>`;
 }
+export const goalWhatIf = (M, st) => whatIf(M, st, money);
 function metas(c, M, st) {
   const X = mixStats(M, M.share);
   const n = infoNote('Metas', `<p>1.500 escenarios mes a mes con la rentabilidad esperada (${pct(X.mu)}) y la volatilidad (${pct(X.vol)}) de la mezcla de hoy, partiendo del saldo y sumando el aporte mensual. Banda: del escenario bajo (10 %) al alto (90 %); línea: escenario medio; línea tenue: lo aportado. Sin comisiones ni impuestos. Proyección, no promesa.</p>`);
   const sl = (id, lab, min, max, step, v, out) => `<li><span class="pf-slh"><label for="${id}">${lab}</label><output id="${id}-o">${out}</output></span><input type="range" class="pvg" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"></li>`;
   const gmax = Math.max(3000e6, Math.ceil(M.total * 3 / 1e8) * 1e8);
+  const chips = st.metas.map((g, k) => `<button type="button" class="chip" data-act="pv-gsel" data-v="${k}" aria-pressed="${k === st.sel}">${esc(g.n || 'Meta')}</button>`).join('');
+  const srcs = [[-1, 'Todo el PV']].concat(PV.map((p, i) => [i, p.short]).filter(([i]) => M.held[i]));
+  const src = `<select id="pvg-src" class="pv-gsrc" aria-label="Con qué se financia la meta">${srcs.map(([i, t]) => `<option value="${i}"${i === st.mp ? ' selected' : ''}>Con: ${esc(t)}</option>`).join('')}</select>`;
   return `<section class="card pv-met"><div class="pv-sim-h"><h2>¿Llego a mi meta?${n.btn}</h2></div>${n.div}
+<div class="pv-gchips">${chips}${st.metas.length < 4 ? '<button type="button" class="chip" data-act="pv-gadd" aria-label="Agregar una meta">+</button>' : ''}${src}</div>
 <div id="pv-goal-top">${goalTop(M, st)}</div>
-<ul class="pf-sls pv-gls">${sl('pvg-goal', 'Meta', 50e6, gmax, 10e6, st.goal, money(st.goal))}${sl('pvg-years', 'Años', 1, 30, 1, st.years, `${st.years}`)}${sl('pvg-month', 'Aporte mensual', 0, 20e6, 1e5, st.monthly, money(st.monthly))}</ul></section>`;
+<ul class="pf-sls pv-gls">${sl('pvg-goal', 'Meta', 50e6, gmax, 10e6, st.goal, money(st.goal))}${sl('pvg-years', 'Años', 1, 30, 1, st.years, `${st.years}`)}${sl('pvg-month', 'Aporte mensual', 0, 20e6, 1e5, st.monthly, money(st.monthly))}</ul><div id="pv-wi">${whatIf(M, st, money)}</div>${st.metas.length > 1 ? `<button type="button" class="link pv-gdel" data-act="pv-gdel">Quitar la meta «${esc(st.gname)}»</button>` : ''}</section>`;
 }
 
 // ---------------------------------------------------------------- hojas

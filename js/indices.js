@@ -122,6 +122,15 @@ function isWk(d) { const w = parse(d).getUTCDay(); return w > 0 && w < 6; }
 function prevWk(d) { let x = parse(d); do { x = new Date(x - 864e5); } while (x.getUTCDay() === 0 || x.getUTCDay() === 6); return iso(x); }
 function lastWk(d) { return isWk(d) ? d : prevWk(d); }
 export const wkDay = (d) => lastWk(d); // último día hábil en o antes de d
+// «Brújula con memoria» (como el Fear & Greed de CNN): el valor diario de hoy frente al de la sesión anterior, hace una
+// semana, un mes y un año.
+export function memoria(I) {
+  if (!I || !I.daily || !I.date) return [];
+  const d0 = lastWk(I.date);
+  const yr = new Date(parse(d0) - 365 * 864e5);
+  const pts = [['Hoy', d0], ['Sesión ant.', prevWk(d0)], ['Hace 1 sem.', backWk(d0, 6)[0]], ['Hace 1 mes', backWk(d0, 22)[0]], ['Hace 1 año', lastWk(iso(yr))]];
+  return pts.map(([label, d]) => { let v = null; try { v = I.daily(d).v; } catch (e) { /* sin dato */ } return { label, date: d, v: ok(v) ? v : null }; });
+}
 function backWk(end, n) { const out = [lastWk(end)]; while (out.length < n) out.unshift(prevWk(out[0])); return out; }
 function rangeWk(from, end) {
   const out = []; let x = lastWk(end);

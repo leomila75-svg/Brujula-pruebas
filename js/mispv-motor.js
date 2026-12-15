@@ -86,6 +86,11 @@ export const PV = [...DIV, ...EXTRA].map((p) => {
   return { g: 0, d: 0, ...p, w: w.map((x) => x / s), ext: ext / s, h: ext > 0 ? Math.max(0, Math.min(1, 1 - p.descob / ext)) : 1 };
 });
 export const PV_IDX = Object.fromEntries(PV.map((p, i) => [p.id, i]));
+// Los 4 diversificados como plantillas de benchmark en Portafolio (pendiente de la versión 4).
+P.addTemplates(PV.filter((p) => p.kind === 'div').map((p) => ({
+  id: 'pv-' + p.id, name: 'PV: ' + p.short, w: { ...p.comp }, h: p.h,
+  note: `Composición del ${p.name} del Fondo Voluntario de Pensión Porvenir (${p.compSrc}), en los bloques de la app; ${String(p.descob).replace('.', ',')} % sin cobertura cambiaria.`
+})));
 
 // ---------------------------------------------------------------- clientes
 // Clientes de demostración: inventados, para mostrar la herramienta sin datos reales. Perfil: 0 Conservador, 1 Moderado, 2 Agresivo.

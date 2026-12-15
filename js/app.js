@@ -14,7 +14,8 @@ import { VAPID_PUBLIC } from './config.js';
 import { snapshot, dismissSince } from './visita.js';
 import { viewPortfolio, cumSeries, editSheet, viewsSheet, pfCfg, pfState, frontierData, frontSvg, kpis, kpisAll, moveSlider, drag, riskGaugeHtml, statsTable, statsNote, frontH } from './vista-portafolio.js';
 import * as PF from './portafolio.js';
-import { viewMisPV, viewPvReport, pvState, simTop, goalTop, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide } from './mispv.js';
+import { viewMisPV, viewPvReport, pvState, simTop, goalTop, goalWhatIf, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide, PERFIL } from './mispv.js';
+import { quizSheet, taxTop } from './mispv-extra.js';
 import { PV, parseMine } from './mispv-motor.js';
 import { viewTaylor, tmState, tmModel, estTop, tmCumSeries } from './taylor.js';
 import { regimeOf } from './regimen.js';
@@ -281,6 +282,13 @@ document.addEventListener('click', async (e) => {
   if (act === 'scope') { settings.set({ scope: v }); render(); }
   else if (act === 'hz') { settings.set({ hz: v }); render(); }
   else if (act === 'cls') { settings.set({ cls: v }); render(); }
+  else if (act === 'lp') { settings.set({ lp: v }); render(); }
+  else if (act === 'lpa') { settings.set({ lpa: v }); render(); }
+  else if (act === 'fav') {
+    const S = settings.get(), F = Array.isArray(S.fav) ? S.fav : [], on = F.includes(v);
+    settings.set({ fav: on ? F.filter((x) => x !== v) : [...F, v].slice(0, 12) });
+    render(); toast(on ? 'Quitado de Mi lista' : 'Agregado a Mi lista: aparece arriba en Inicio');
+  }
   else if (act === 'per') { settings.set({ per: v }); render(); }
   else if (act === 'valyears') { settings.set({ valYears: +v }); render(); }
   else if (act === 'valfx') { settings.set({ valFx: v === 'real' ? 'real' : 'nominal' }); render(); }
@@ -328,6 +336,27 @@ document.addEventListener('click', async (e) => {
   else if (act === 'pv-demo') { const st = pvState(settings.get()); setPv({ demo: !st.demo }); pvDraft = null; render(); $('#sheet-body').innerHTML = clientSheet(ctx()); }
   else if (act === 'pv-perfil') { const S = settings.get(), mia = (S.pv || {}).mia; if (mia) { setPv({ mia: { ...mia, perfil: +v } }); render(); $('#sheet-body').innerHTML = clientSheet(ctx()); } }
   else if (act === 'pv-manual') { openSheet(manualSheet(ctx()), null); }
+  else if (act === 'pv-gsel' || act === 'pv-gadd' || act === 'pv-gdel') {
+    setMetas((m, st) => {
+      if (act === 'pv-gsel') return { ...m, sel: +v };
+      if (act === 'pv-gadd') {
+        const used = new Set(m.list.map((g) => g.n));
+        const n = ['Educación', 'Vivienda', 'Viaje', 'Colchón', 'Otra meta'].find((x) => !used.has(x)) || 'Meta';
+        return { list: [...m.list, { n, goal: 200e6, years: 8, monthly: Math.min(st.monthly, 1e6), mp: -1 }], sel: m.list.length };
+      }
+      const list = m.list.filter((_, k) => k !== m.sel);
+      return { list, sel: 0 };
+    });
+    render();
+  }
+  else if (act === 'pv-quiz') { quizAns = []; openSheet(quizSheet(pvState(settings.get()).cli.nombre, quizAns, PERFIL), null); }
+  else if (act === 'pv-qa') { const [i, j] = v.split(':').map(Number); quizAns[i] = j; $('#sheet-body').innerHTML = quizSheet(pvState(settings.get()).cli.nombre, quizAns, PERFIL); }
+  else if (act === 'pv-qsave') {
+    const S = settings.get(), pv = S.pv || {}, cli = pvState(S).cli;
+    if (cli.id === 'mia' && pv.mia) setPv({ mia: { ...pv.mia, perfil: +v } });
+    else setPv({ perfiles: { ...(pv.perfiles || {}), [cli.id]: +v } });
+    closeSheet(); render(); toast(`Perfil: ${PERFIL[+v]}`);
+  }
   else if (act === 'pv-save') {
     const saldos = {};
     document.querySelectorAll('.pvm').forEach((x) => { const n = parseFloat(String(x.value).replace(',', '.')); if (n > 0) saldos[x.dataset.id] = n * 1e6; });
@@ -494,6 +523,13 @@ window.addEventListener('resize', () => { if (ui.route === 'portafolio') { front
 // ---------- Portafolio ----------
 function setTm(patch) { const S = settings.get(); settings.set({ tm: { ...(S.tm || {}), ...patch } }); }
 function setPv(patch) { const S = settings.get(); settings.set({ pv: { ...(S.pv || {}), ...patch } }); }
+let quizAns = [];
+// Metas del cliente actual: { list, sel } (varias metas, cada una con su fuente).
+function setMetas(fn) {
+  const S = settings.get(), st = pvState(S), all = (S.pv || {}).metas || {};
+  const cur = { list: st.metas.map((g) => ({ ...g })), sel: st.sel };
+  setPv({ metas: { ...all, [st.cli.id]: fn(cur, st) } });
+}
 function setPf(patch) { const S = settings.get(); settings.set({ pf: { ...pfState(S), ...patch } }); }
 let pfUndo = null;           // pesos del simulado al empezar a mover los controles («Volver al actual»)
 function pfAction(act, v) {
@@ -591,10 +627,17 @@ function pvLive(el) {
     $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt: +el.value, alloc: pvDraft ? pvFull([...document.querySelectorAll('.pv-sl')], pvDraft) : st.alloc });
     return true;
   }
+  if (el.classList.contains('pvt')) {
+    const tx = { ing: +$('#pvt-ing').value, apo: +$('#pvt-apo').value, otr: +$('#pvt-otr').value };
+    ['ing', 'apo', 'otr'].forEach((k) => { $(`#pvt-${k}-o`).textContent = money(tx[k]); });
+    $('#pv-tx-top').innerHTML = taxTop(tx, money);
+    return true;
+  }
   if (el.classList.contains('pvg')) {
     const g = { goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value };
     $('#pvg-goal-o').textContent = money(g.goal); $('#pvg-years-o').textContent = String(g.years); $('#pvg-month-o').textContent = money(g.monthly);
     $('#pv-goal-top').innerHTML = goalTop(M, { ...st, ...g });
+    const wi = $('#pv-wi'); if (wi) wi.innerHTML = goalWhatIf(M, { ...st, ...g });
     return true;
   }
   return false;
@@ -611,13 +654,15 @@ document.addEventListener('input', (e) => {
   $('#tm-est-top').innerHTML = estTop(M, tmState(c.S), tmDraft.map((x) => x / 100));
 });
 document.addEventListener('change', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('tm-sl') && tmDraft) { setTm({ w: tmDraft.map((x) => Math.round(x * 10) / 1000) }); tmDraft = null; render(); } });
-document.addEventListener('input', (e) => { const el = e.target; if (el && el.classList && (el.classList.contains('pv-sl') || el.classList.contains('pvg') || el.id === 'pv-amt')) pvLive(el); });
+document.addEventListener('input', (e) => { const el = e.target; if (el && el.classList && (el.classList.contains('pv-sl') || el.classList.contains('pvg') || el.classList.contains('pvt') || el.id === 'pv-amt')) pvLive(el); });
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (!el || !el.classList) return;
   if (el.classList.contains('pv-sl') && pvDraft) setPv({ alloc: pvFull([...document.querySelectorAll('.pv-sl')], pvDraft).map((x) => Math.round(x * 10) / 10) });
   else if (el.id === 'pv-amt') setPv({ amt: +el.value });
-  else if (el.classList.contains('pvg')) { const S = settings.get(), id = pvState(S).cli.id; setPv({ metas: { ...((S.pv || {}).metas || {}), [id]: { goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value } } }); }
+  else if (el.classList.contains('pvg')) { setMetas((m) => { m.list[m.sel] = { ...m.list[m.sel], goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value }; return m; }); }
+  else if (el.classList.contains('pvt')) setPv({ tx: { ing: +$('#pvt-ing').value, apo: +$('#pvt-apo').value, otr: +$('#pvt-otr').value } });
+  else if (el.id === 'pvg-src') { setMetas((m) => { m.list[m.sel] = { ...m.list[m.sel], mp: +el.value }; return m; }); render(); }
   else if (el.id === 'pv-file' && el.files && el.files[0]) {
     const fr = new FileReader();
     fr.onload = () => {

@@ -33,6 +33,12 @@ export function withAI(L, ai) {
   };
 }
 
+// «¿Por qué se movió?» (Robinhood, Google Finance, Morningstar): dos líneas de la síntesis con IA para un activo.
+export function whyFor(D, id) {
+  const ai = aiFor(D, 'global');
+  const x = ai && (ai.porque || []).find((p) => p.id === id);
+  return x ? { texto: x.texto, ai } : null;
+}
 export function aiTime(ai) {
   const b = bogota(ai.gen);
   const h = b.getUTCHours(), m = b.getUTCMinutes();

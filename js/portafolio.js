@@ -175,7 +175,18 @@ export const PENSIONES = {
   moderado: { name: 'Fondo Moderado', rv: [20, 45], ext: 60, sinCob: 35 },
   mayor: { name: 'Fondo de Mayor Riesgo', rv: [45, 70], ext: 70, sinCob: 50 }
 };
+// Plantillas que registran otros módulos (los diversificados de Pensiones Voluntarias, desde Mis PV).
+const EXTRA_T = [];
+export function addTemplates(list) {
+  for (const t of list) {
+    if (EXTRA_T.some((x) => x.id === t.id)) continue;
+    EXTRA_T.push(t);
+    TEMPLATES.splice(TEMPLATES.length - 1, 0, [t.id, t.name]);
+  }
+}
 export function template(D, id) {
+  const x = EXTRA_T.find((t) => t.id === id);
+  if (x) return { id, name: x.name, w: { ...zero(), ...x.w }, h: x.h, rebal: 'm', note: x.note };
   const w = zero();
   if (id === '6040') {
     const c = capW(D);

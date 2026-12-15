@@ -4,9 +4,12 @@ import { gauge, spark, zoneBar, riskMatrix, riskRadar, fmtDate } from './charts.
 import { quote, tilesFor, heatmap, PERIODS, VMAX, tagNews, inst, retSeries } from './model.js';
 import { rankedNews } from './lectura.js';
 import { roBar, roDetail } from './riskonoff.js';
-import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay } from './indices.js';
+import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay, memoria } from './indices.js';
 import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
-import { aiTime, audioState } from './mercado-ia.js';
+import { aiTime, audioState, whyFor } from './mercado-ia.js';
+import { pvModelFor, pvState } from './mispv.js';
+import { hoyLine } from './mispv-extra.js';
+import { lpCard } from './largo-plazo.js';
 import { sinceStrip } from './visita.js';
 import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
 import { regimeOf, regimeCard } from './regimen.js';
@@ -51,10 +54,12 @@ function seg(act, options, current, label) {
   return `<div class="seg" role="group" aria-label="${esc(label)}">${options.map(([v, t]) =>
     `<button type="button" data-act="${act}" data-v="${esc(v)}" aria-pressed="${v === current}">${esc(t)}</button>`).join('')}</div>`;
 }
-function chips(current) {
-  return `<div class="chips" role="group" aria-label="Clase de activo">${CLASSES.map((c) =>
+function chips(current, withFav = false) {
+  const list = withFav ? [{ id: 'fav', label: '★ Mi lista' }, ...CLASSES] : CLASSES;
+  return `<div class="chips" role="group" aria-label="Clase de activo">${list.map((c) =>
     `<button type="button" class="chip" data-act="cls" data-v="${c.id}" aria-pressed="${c.id === current}">${esc(c.label)}</button>`).join('')}</div>`;
 }
+const idsFor = (c, cls) => (cls === 'fav' && favs(c).length ? favs(c) : tilesFor(cls === 'fav' ? 'todos' : cls));
 function meter(level, tone) {
   return `<span class="meter t-${tone}" aria-hidden="true">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= level ? 'on' : ''}"></i>`).join('')}</span>`;
 }
@@ -102,8 +107,11 @@ function tile(q) {
 }
 
 // ---------- Inicio ----------
+// «Mi lista» (Bloomberg, Koyfin): los favoritos del usuario reemplazan las cotizaciones clave de Inicio.
+export const favs = (c) => (Array.isArray(c.S.fav) ? c.S.fav.filter((id) => inst(id)) : []);
 function ticker(c) {
-  return `<div class="ticker" aria-label="Cotizaciones clave">${TICKER.map((id) => {
+  const F = favs(c), ids = F.length ? F : TICKER;
+  return `<div class="ticker${F.length ? ' mine' : ''}" aria-label="${F.length ? 'Mi lista' : 'Cotizaciones clave'}">${F.length ? '<a class="tk tk-star" href="#mercados" aria-label="Mi lista">★</a>' : ''}${ids.map((id) => {
     const q = c.q(id);
     return `<a class="tk" href="#activo-${id}"><span class="tk-h"><span>${esc((q.it.short || q.it.name) + tkTag(q))}</span><span class="t-${q.tone}">${esc(q.chgText)}</span></span><b>${esc(q.valueText)}</b></a>`;
   }).join('')}</div>`;
@@ -186,6 +194,13 @@ function compRows(V, kind, max = 99) {
   }).join('');
 }
 
+// Fila de memoria de la Brújula: valor diario de la sesión anterior, hace una semana, un mes y un año.
+function memRow(c) {
+  const m = memoria(c.I && c.I.apetito).slice(1).filter((x) => x.v != null);
+  if (!m.length) return '';
+  const zt = (v) => (v < 20 ? 'z1' : v < 40 ? 'z2' : v < 60 ? 'z3' : v < 80 ? 'z4' : 'z5');
+  return `<ul class="memo" aria-label="Brújula en fechas anteriores">${m.map((x) => `<li title="${esc(zoneFor('apetito', x.v))} · ${esc(x.date)}"><small>${esc(x.label)}</small><b class="${zt(x.v)}">${fmt(x.v, 0)}</b><span>${esc(zoneFor('apetito', x.v))}</span></li>`).join('')}</ul>`;
+}
 export function brujulaCard(c) {
   const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc);
   let body;
@@ -195,7 +210,7 @@ export function brujulaCard(c) {
     const live = V.live ? '<span class="live-tag">En vivo</span>' : '';
     body = `<div class="gauge-wrap">${gauge(V.value, `Brújula ${scName}, ${hzName(c.ui.hz)}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div>
 <div class="regime"><strong>${esc(V.zone)}</strong>${live}<span class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V))}</span></div>
-${hzSeg(c)}
+${memRow(c)}${hzSeg(c)}
 <div class="ichart" data-chart="inst" data-kind="apetito" aria-hidden="true"></div>
 <button type="button" class="cm-btn" data-act="pillar" data-v="apetito" aria-label="Ver los componentes de la Brújula"><ul class="cms">${compRows(V, 'apetito')}</ul></button>`;
   }
@@ -323,12 +338,16 @@ function lecScope(c, L) {
   return co ? 'Colombia' : reg || 'Global';
 }
 // Recuadro de la Lectura del día arriba del inicio (iPhone e iPad): titular, Escuchar y «Ver más» en el sitio.
+// «Lo que significa para tu PV» (Robinhood): movimiento estimado del PV del cliente con los movimientos de hoy.
+function pvLine(c, compact) {
+  try { const M = pvModelFor(c); return M ? hoyLine(c, M, pvState(c.S).cli.nombre, compact) : ''; } catch (e) { return ''; }
+}
 export function lecturaStrip(c) {
   const L = c.L, open = !!c.ui.lecOpen;
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec-strip${open ? ' open' : ''}" aria-labelledby="h-lec"><div class="ls-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
 ${roBar(L.ro)}${aiTag(L)}<button type="button" class="ls-lead" data-act="lec-toggle" aria-expanded="${open}" aria-controls="ls-more"><span class="lead">${esc(L.headline || 'Preparando El mercado hoy…')}</span><span class="ls-more-t">${open ? 'Ver menos' : 'Ver más'}${I.chev}</span></button>
-<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${pvLine(c, true)}<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></div></section>`;
 }
@@ -336,7 +355,7 @@ export function lecturaCard(c) {
   const L = c.L;
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec" aria-labelledby="h-lec"><div class="card-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
-${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>${pvLine(c, true)}
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></section>`;
 }
@@ -388,7 +407,7 @@ function aiSheet(c, L, drivers, watch, heads, co) {
   }).join('');
   const medios = (ai.rss || []).filter((m) => m !== 'Google Noticias').slice(0, 6).join(', ');
   return `<h2>El mercado hoy · ${esc(lecScope(c, L))}</h2>${roBar(L.ro)}${aiTag(L)}<div class="sh-act">${speakBtn()}</div>
-<p class="lead">${esc(L.headline)}</p>${paras || `<p class="body">${esc(L.body)}</p>`}
+<p class="lead">${esc(L.headline)}</p>${paras || `<p class="body">${esc(L.body)}</p>`}${pvLine(c, false)}
 ${imp ? `<h3 class="lec-h">Qué implica para cada mercado</h3><ul class="ai-imp">${imp}</ul>` : ''}
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 ${src ? `<h3 class="lec-h">Noticias en las que se basa</h3><ul class="lheads">${src}</ul>` : ''}
@@ -400,7 +419,7 @@ ${L.ro ? `<p class="note">${esc(roDetail(L.ro))}</p>` : ''}<p class="note">Sínt
 
 function mercadosCard(c) {
   return `<section class="card" aria-labelledby="h-mer"><div class="card-h"><h2 id="h-mer">Mercados</h2><a class="link" href="#mercados">Ver todo${I.chev}</a></div>
-${chips(c.ui.cls)}<div class="tiles">${tilesFor(c.ui.cls).map((id) => tile(c.q(id))).join('')}</div></section>`;
+${chips(c.ui.cls, favs(c).length > 0)}<div class="tiles">${idsFor(c, c.ui.cls).map((id) => tile(c.q(id))).join('')}</div></section>`;
 }
 
 function cell(v, vmax) {
@@ -554,8 +573,8 @@ export function viewMarkets(c) {
   if (mk === 'calendario') { const n = infoNote('Calendario', calNote(c)); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${calendarCard(c, c.S.calReg || 'todas')}`; }
   if (mk === 'tasas') { const n = infoNote('Tasas esperadas', WIRP_NOTE); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${wirpCard(c, c.S.wirpH || 'us')}`; }
   const mn = infoNote('Mercados', '<p>S&amp;P 500 y Nasdaq 100: índice durante la sesión de Nueva York y futuro E-mini fuera de ella. Euro Stoxx 50 y Nikkei 225: índice local. China, Emergentes, Latinoamérica y Colombia: ETF de EE.UU., con precio de preapertura desde las 4:00 de Nueva York.</p><p>Fuentes: Yahoo Finance y Finnhub.</p>');
-  const ids = tilesFor(c.ui.cls);
-  return `<h1 class="page-h">Mercados${mn.btn}</h1>${mn.div}${tabs}${chips(c.ui.cls)}
+  const ids = idsFor(c, c.ui.cls);
+  return `<h1 class="page-h">Mercados${mn.btn}</h1>${mn.div}${tabs}${chips(c.ui.cls, favs(c).length > 0)}
 <ul class="rows">${ids.map((id) => {
     const q = c.q(id);
     return `<li><a class="row" href="#activo-${id}"><span class="row-n"><b>${esc(q.it.name)}</b><small>${esc(q.it.sub)} · ${esc(asOfText(q))}</small></span>${spark(q.spark, q.tone, 64, 26)}<span class="row-v"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}</span></span></a></li>`;
@@ -608,9 +627,11 @@ export function viewAsset(c, id, range) {
   ];
   const yfTxt = it.yf ? (it.yf.fut ? `Yahoo Finance (índice ${it.yf.cash} en sesión; futuro ${it.yf.futName || it.yf.fut} fuera de ella)` : it.yf.etf ? 'Yahoo Finance (preapertura)' : `Yahoo Finance (${it.yf.cash})`) : '';
   const src = it.hist && it.hist.val ? 'Banco de la República (SUAMECA), vía el proceso diario de datos de la app' : [yfTxt, it.live ? (it.live.fh ? 'Finnhub en vivo' : 'Twelve Data en vivo') : '', it.hist ? (it.hist.fred ? `historia FRED (${it.hist.fred})` : it.hist.td ? 'historia Twelve Data' : it.hist.yf ? 'historia Yahoo Finance' : 'TRM datos.gov.co') : ''].filter(Boolean).join(' · ');
-  return `<div class="det-h"><a class="back" href="#mercados">${I.back}Mercados</a></div>
+  const why = whyFor(c.D, id), fav = favs(c).includes(id);
+  return `<div class="det-h"><a class="back" href="#mercados">${I.back}Mercados</a><button type="button" class="fav-b" data-act="fav" data-v="${id}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}">${fav ? '★' : '☆'}<span>${fav ? 'En Mi lista' : 'Mi lista'}</span></button></div>
 <h1 class="page-h">${esc(it.name)}<small>${esc(it.sub)}</small></h1>
 <div class="det-px"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}<small>${esc(asOfText(q))}</small></span></div>
+${why ? `<div class="why"><p class="why-h"><span class="ai-star" aria-hidden="true">✦</span>¿Por qué se movió?<small>IA · ${esc(aiTime(why.ai))}</small></p><p>${esc(why.texto)}</p></div>` : ''}
 ${q.src === 'fut' ? `<p class="note pre">Bolsa de Nueva York cerrada: precio del futuro ${esc(it.yf.futName || '')} y su variación frente a la liquidación anterior. El gráfico muestra el índice al cierre.</p>` : q.src === 'pre' ? '<p class="note pre">Preapertura: último precio negociado desde las 4:00 de Nueva York frente al cierre anterior. El gráfico muestra cierres diarios.</p>' : ''}
 ${it.manual ? '' : `${seg('range', RANGES.map((r) => [r[0], r[0]]), range, 'Rango del gráfico')}
 <div class="fig" data-chart="asset" data-id="${id}" data-range="${range}"></div>
@@ -860,5 +881,6 @@ export function viewValuation(c) {
 <ul class="vr">${rows}</ul>
 <div class="zb-lab vr-zl" aria-hidden="true"><span>Barata</span><span>Neutral</span><span>Exigente</span></div>
 <p class="note">Toca una región para ver su detalle. ${vp === 'all' ? 'Las partes son las de hoy.' : ''}</p></section>
-<section class="card val-det">${pillarSheet(c, 'valoracion', { noSel: true })}</section>`;
+<section class="card val-det">${pillarSheet(c, 'valoracion', { noSel: true })}</section>
+${lpCard(c)}`;
 }
