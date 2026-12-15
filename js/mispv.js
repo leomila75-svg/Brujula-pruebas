@@ -229,7 +229,7 @@ function taxCard(st) {
   return `<section class="card pv-tx"><div class="pv-sim-h"><h2>¿Cuánto me ahorro en impuestos?${n.btn}</h2></div>${n.div}
 <div id="pv-tx-top">${taxTop(st.tx, money)}</div>
 <ul class="pf-sls pv-gls">${sl('pvt-ing', 'Ingreso laboral mensual', 2e6, 80e6, 5e5, st.tx.ing)}${sl('pvt-apo', 'Aporte mensual al PV', 0, 30e6, 1e5, st.tx.apo)}${sl('pvt-otr', 'Otras deducciones al mes', 0, 10e6, 1e5, st.tx.otr)}</ul>
-<p class="note">Estimación con las reglas de 2026 para un asalariado. Reglas por validar con el área tributaria; no es asesoría tributaria.</p></section>`;
+<p class="note">Estimación con las reglas tributarias de 2026 para un asalariado residente. No es una asesoría tributaria.</p></section>`;
 }
 function simular(c, M, st) {
   const R = simCalc(M, st), shown = pvShown(M, st);
@@ -332,9 +332,9 @@ export function clientSheet(c) {
   if (st.demo) mia = '<p class="note">Modo demostración activo: «Mi cuenta» está oculta. Desactívalo para verla.</p>';
   else if (mine) mia = `<ul class="pv-cls">${item(mine)}</ul>
 <div class="pv-prf"><span>Perfil de riesgo</span>${perfilSeg(mine.perfil)}</div>
-<div class="btn-row"><label class="btn sm ghost pv-file">Actualizar con un archivo<input type="file" id="pv-file" accept=".json,application/json"></label><button type="button" class="btn sm ghost" data-act="pv-manual">Editar a mano</button><button type="button" class="btn sm ghost danger" data-act="pv-del">Borrar mis datos</button></div>`;
+<div class="btn-row"><label class="btn sm ghost pv-file">Actualizar con archivo o PDF<input type="file" id="pv-file" accept=".json,application/json,.pdf,application/pdf"></label><button type="button" class="btn sm ghost" data-act="pv-manual">Editar a mano</button><button type="button" class="btn sm ghost danger" data-act="pv-del">Borrar mis datos</button></div>`;
   else mia = `<p class="muted">Carga tus saldos por alternativa. Se guardan solo en este teléfono: no van a ningún servidor ni al sitio de la app.</p>
-<div class="btn-row"><label class="btn sm pv-file">Cargar mi archivo<input type="file" id="pv-file" accept=".json,application/json"></label><button type="button" class="btn sm ghost" data-act="pv-manual">Ingresar a mano</button></div>`;
+<div class="btn-row"><label class="btn sm pv-file">Cargar archivo o extracto PDF<input type="file" id="pv-file" accept=".json,application/json,.pdf,application/pdf"></label><button type="button" class="btn sm ghost" data-act="pv-manual">Ingresar a mano</button></div>`;
   return `<h2>Cliente</h2>
 <h3 class="lec-h">Clientes de demostración</h3><p class="pv-fx">Nombres, saldos y movimientos inventados, para mostrar la herramienta.</p>
 <ul class="pv-cls">${DEMO.map((cl) => item(cl)).join('')}</ul>
@@ -344,11 +344,12 @@ export function clientSheet(c) {
 <div class="pv-sw"><span><b>Ocultar montos</b><small>Muestra solo porcentajes; también con el ojo junto al cliente.</small></span>
 <button type="button" class="switch" role="switch" data-act="pv-hide" aria-checked="${st.hide}"><i></i></button></div>`;
 }
-export function manualSheet(c) {
-  const pv = c.S.pv || {}, m = pv.mia || {}, s = m.saldos || {}, R = m.resumen || {};
+export function manualSheet(c, draft = null) {
+  const pv = c.S.pv || {}, m = draft || pv.mia || {}, s = m.saldos || {}, R = m.resumen || {};
   const num = (v) => (v ? String(Math.round(v / 1e4) / 100) : '');
   const rows = PV.map((p) => `<li><label for="pvm-${p.id}">${esc(p.name)}</label><input type="number" inputmode="decimal" min="0" step="0.01" id="pvm-${p.id}" data-id="${p.id}" class="pvm" value="${num(s[p.id])}" placeholder="0"></li>`).join('');
-  return `<h2>Mi cuenta</h2><p class="muted">Saldos en <b>millones de pesos</b>, tal como aparecen en «Saldo detallado de mi cuenta» de Porvenir. Se guardan solo en este teléfono.</p>
+  const leido = draft && draft.leido ? `<p class="pv-al al-ok"><span>✓</span><b>Leí tu extracto en este teléfono</b><small>Encontré ${draft.leido.n} ${draft.leido.n === 1 ? 'alternativa' : 'alternativas'}${draft.fecha ? ` con corte al ${esc(draft.fecha)}` : ''}. Revisa y corrige las cifras antes de guardar; el PDF no salió del teléfono.</small></p>` : '';
+  return `<h2>Mi cuenta</h2>${leido}<p class="muted">Saldos en <b>millones de pesos</b>, tal como aparecen en «Saldo detallado de mi cuenta» de Porvenir. Se guardan solo en este teléfono.</p>
 <div class="pv-form"><label for="pvm-fecha">Fecha de los saldos</label><input type="date" id="pvm-fecha" value="${esc(m.fecha || '')}"></div>
 <ul class="pv-man">${rows}</ul>
 <h3 class="lec-h">Desde el inicio (opcional)</h3><p class="pv-fx">De «Saldo de mi cuenta» en Porvenir, consultando desde el inicio.</p>

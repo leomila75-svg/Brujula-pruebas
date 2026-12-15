@@ -127,8 +127,8 @@ export function currentClient(S) {
   return L.find((c) => c.id === id) || L[0];
 }
 // Lee el archivo de «Mi cuenta» (JSON). Acepta los identificadores de la app o los nombres de las alternativas.
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const ALIAS = Object.fromEntries(PV.flatMap((p) => [[norm(p.id), p.id], [norm(p.name), p.id], [norm(p.short), p.id]]));
+export const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const ALIAS = Object.fromEntries(PV.flatMap((p) => [[norm(p.id), p.id], [norm(p.name), p.id], [norm(p.short), p.id]]));
 Object.assign(ALIAS, { [norm('Portafolio Crypto Porvenir')]: 'crypto', [norm('Acciones Inteligencia Artificial & Big Data')]: 'ia', [norm('Acciones Inteligencia Artificial y Big Data')]: 'ia', [norm('Renta Fija Ecopetrol 2031')]: 'eco31' });
 export function parseMine(txt) {
   let j; try { j = JSON.parse(txt); } catch { return { error: 'El archivo no es un JSON válido.' }; }

@@ -480,8 +480,20 @@ async function pushOn() {
     let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) });
     io.value = JSON.stringify(sub.toJSON());
-    try { await navigator.clipboard.writeText(io.value); msg.textContent = 'Código copiado. Envíaselo a Leonardo (por ejemplo, por WhatsApp) para quedar en la lista de alertas.'; }
-    catch { io.select(); msg.textContent = 'Mantén presionado el código, toca «Seleccionar todo» y «Copiar», y envíaselo a Leonardo (por ejemplo, por WhatsApp).'; }
+    // Registro automático (un solo código de invitación para todos): la suscripción va al formulario privado de
+    // Netlify del sitio; el proceso de alertas en GitHub solo usa las que traen el código correcto.
+    const inv = (($('#push-inv') || {}).value || '').trim().toUpperCase();
+    if (inv) settings.set({ inv });
+    if (inv) {
+      try {
+        const body = new URLSearchParams({ 'form-name': 'alertas', codigo: inv, equipo: (navigator.platform || '') + ' · ' + new Date().toISOString().slice(0, 10), suscripcion: io.value });
+        const r = await fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+        if (r.ok) { msg.textContent = 'Listo: quedaste inscrito. Las alertas llegan desde la próxima revisión (máximo una hora). Si el código no es el correcto, no recibirás alertas.'; return; }
+      } catch (e) { /* sin registro automático: se ofrece el código */ }
+    }
+    io.hidden = false;
+    try { await navigator.clipboard.writeText(io.value); msg.textContent = inv ? 'No pude inscribirte automáticamente. Copié tu código: envíaselo a Leonardo (por ejemplo, por WhatsApp).' : 'Escribe el código de invitación para inscribirte automáticamente; o envíale a Leonardo el código copiado.'; }
+    catch { io.select(); msg.textContent = 'Mantén presionado el código, toca «Seleccionar todo» y «Copiar», y envíaselo a Leonardo.'; }
   } catch (e) { msg.textContent = 'No se pudo activar: ' + (e && e.message ? e.message : e); }
 }
 
@@ -663,6 +675,18 @@ document.addEventListener('change', (e) => {
   else if (el.classList.contains('pvg')) { setMetas((m) => { m.list[m.sel] = { ...m.list[m.sel], goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value }; return m; }); }
   else if (el.classList.contains('pvt')) setPv({ tx: { ing: +$('#pvt-ing').value, apo: +$('#pvt-apo').value, otr: +$('#pvt-otr').value } });
   else if (el.id === 'pvg-src') { setMetas((m) => { m.list[m.sel] = { ...m.list[m.sel], mp: +el.value }; return m; }); render(); }
+  else if (el.id === 'pv-file' && el.files && el.files[0] && /\.pdf$/i.test(el.files[0].name || '') || (el.id === 'pv-file' && el.files && el.files[0] && el.files[0].type === 'application/pdf')) {
+    // Extracto en PDF: se lee en este teléfono y se abre el formulario con las cifras para revisarlas antes de guardar.
+    const f = el.files[0];
+    toast('Leyendo el extracto en este teléfono…');
+    import('./pdf-extracto.js').then(async (X) => {
+      const r = X.parseExtracto(await X.pdfLines(f));
+      if (!r.n) { toast('No reconocí alternativas en el PDF. Ingrésalas a mano o envíame el formato para ajustar el lector.'); openSheet(manualSheet(ctx()), null); return; }
+      const old = (settings.get().pv || {}).mia || {};
+      openSheet(manualSheet(ctx(), { ...old, fecha: r.fecha || old.fecha, saldos: r.saldos, leido: { n: r.n } }), null);
+    }).catch((e) => { console.error(e); toast('No pude leer el PDF en este teléfono.'); });
+    el.value = '';
+  }
   else if (el.id === 'pv-file' && el.files && el.files[0]) {
     const fr = new FileReader();
     fr.onload = () => {

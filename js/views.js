@@ -792,9 +792,10 @@ ${reg}
 <h3 class="pf-h3">Notificaciones en este teléfono</h3>
 ${!can ? '<p class="note">Este navegador no admite notificaciones. En iPhone funcionan con la app agregada a la pantalla de inicio (iOS 16.4 o posterior).</p>'
     : !standalone ? '<p class="note">Abre la app desde su ícono en la pantalla de inicio para activar las notificaciones.</p>'
-      : `<p class="note pre">${perm === 'granted' ? 'Permiso concedido.' : perm === 'denied' ? 'Las notificaciones están bloqueadas: actívalas en Ajustes del iPhone › Notificaciones › Brújula.' : 'Toca el botón y acepta el permiso.'} Luego copia el código y envíaselo a Leonardo (por ejemplo, por WhatsApp) para quedar en la lista de alertas.</p>
-<div class="inrow"><button type="button" class="btn sm" data-act="push-on">Activar y copiar código</button></div>
-<textarea id="push-io" rows="3" readonly aria-label="Código de suscripción" placeholder="Aquí aparece el código de suscripción."></textarea><p class="help" id="push-msg"></p>`}</section>`;
+      : `<p class="note pre">${perm === 'granted' ? 'Permiso concedido.' : perm === 'denied' ? 'Las notificaciones están bloqueadas: actívalas en Ajustes del iPhone › Notificaciones › Brújula.' : 'Toca el botón y acepta el permiso.'} Escribe el código de invitación que te dio Leonardo y toca «Activar»: quedas inscrito automáticamente.</p>
+<div class="pv-form"><label for="push-inv">Código de invitación</label><input type="text" id="push-inv" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(c.S.inv || '')}" placeholder="Ej.: BRUJULA-2026"></div>
+<div class="inrow"><button type="button" class="btn sm" data-act="push-on">Activar alertas</button></div>
+<textarea id="push-io" rows="3" readonly hidden aria-label="Código de suscripción"></textarea><p class="help" id="push-msg"></p>`}</section>`;
 }
 
 // ---------- Reporte en PDF (idea 2) ----------
