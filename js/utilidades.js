@@ -54,7 +54,7 @@ function pair(esp, obs, labEsp, labObs) {
   const bar = (v, cls, lab) => {
     if (!ok(v)) return `<div class="pr-r"><span class="pr-l">${lab}</span><span class="pr-t"></span><b>—</b></div>`;
     const z = ((0 - lo) / rg) * 100, w = (Math.abs(v) / rg) * 100, left = v >= 0 ? z : z - w;
-    return `<div class="pr-r"><span class="pr-l">${lab}</span><span class="pr-t"><i class="pr-z" style="left:${z.toFixed(1)}%"></i><i class="pr-b ${cls}" style="left:${left.toFixed(1)}%;width:${Math.max(1.5, w).toFixed(1)}%"></i></span><b>${pc(v)}</b></div>`;
+    return `<div class="pr-r"><span class="pr-l">${lab}</span><span class="pr-t"><i class="pr-z" style="left:${z.toFixed(1)}%"></i><i class="pr-b ${cls}${v < 0 ? ' neg' : ''}" style="left:${left.toFixed(1)}%;width:${Math.max(1.5, w).toFixed(1)}%"></i></span><b>${pc(v)}</b></div>`;
   };
   return `<div class="pr">${bar(esp, 'esp', labEsp)}${bar(obs, 'obs', labObs)}</div>`;
 }

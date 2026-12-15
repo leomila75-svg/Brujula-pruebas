@@ -136,6 +136,7 @@ function doRender() {
   if (!sheet.hidden && sheetKind) refreshSheet(c);
   setStatus();
   sweep();
+  enter();
 }
 function refreshSettingsStatus() {
   // Actualiza solo los textos de estado de las conexiones.
@@ -790,11 +791,12 @@ const RUMBO = { inicio: 0, mercados: 45, riesgo: 90, valoracion: 135, utilidades
 const quiet = () => settings.get().anim === 0;
 function motionClass() { document.documentElement.classList.toggle('no-anim', quiet()); }
 motionClass();
-let lastRoute = null, sweepPending = true;
+let lastRoute = null, sweepPending = true, enterPending = false;
 function animateRoute(r) {
   const deg = RUMBO[r] != null ? RUMBO[r] : r.startsWith('activo-') ? 45 : 0;
   document.documentElement.style.setProperty('--rumbo', `${deg}deg`);
   if (lastRoute !== r) sweepPending = true;
+  if (lastRoute && lastRoute !== r) enterPending = true;
   if (lastRoute && lastRoute !== r && !quiet()) {
     view.classList.remove('vfade'); void view.offsetWidth; view.classList.add('vfade');
     const tab = document.querySelector('.tabs a[aria-current="page"]');
@@ -803,18 +805,27 @@ function animateRoute(r) {
   lastRoute = r;
 }
 // Barrido de agujas y conteo de cifras: una vez por vista, cuando ya hay datos (no en cada actualización por minuto).
-function countUp(el, to, ms = 900) {
+function countUp(el, to, ms = 1300) {
   const t0 = performance.now();
   const step = (t) => {
     if (!el.isConnected) return;
-    const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 4);
     el.textContent = String(Math.round(to * e));
     if (k < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
+// Entrada de una vista: las tarjetas suben en cascada y las barras crecen desde cero (solo al llegar a la vista).
+function enter() {
+  if (!enterPending || quiet() || document.documentElement.classList.contains('boot')) return;
+  enterPending = false;
+  const cards = [...view.querySelectorAll('.card, .ticker')].slice(0, 9);
+  cards.forEach((el, i) => { el.style.animationDelay = `${i * 70}ms`; el.classList.add('card-in'); });
+  view.classList.add('grow');
+  setTimeout(() => { cards.forEach((el) => { el.classList.remove('card-in'); el.style.animationDelay = ''; }); view.classList.remove('grow'); }, 1900);
+}
 function sweep() {
-  if (!sweepPending || quiet()) return;
+  if (!sweepPending || quiet() || document.documentElement.classList.contains('boot')) return;
   const gs = [...view.querySelectorAll('.gauge')].filter((g) => g.querySelector('.ndl'));
   const ns = [...view.querySelectorAll('.in-v')].filter((b) => /^\d+$/.test(b.textContent.trim()));
   if (!gs.length && !ns.length) return;
@@ -834,9 +845,9 @@ function sweep() {
   root.classList.add('boot');
   const sp = document.createElement('div');
   sp.className = 'splash'; sp.setAttribute('aria-hidden', 'true');
-  sp.innerHTML = `<div class="sp-c">${src ? src.outerHTML : ''}<p class="sp-t">Brújula <span>de Mercado</span></p></div>`;
+  sp.innerHTML = `<div class="sp-c"><span class="sp-w">${src ? src.outerHTML : ''}<i class="sp-ping"></i></span><p class="sp-t">Brújula <span>de Mercado</span></p></div>`;
   document.body.appendChild(sp);
-  // Tras la oscilación, la brújula grande vuela hasta la del encabezado y el fondo se desvanece.
+  // La aguja da dos vueltas y se asienta; un pulso de luz marca el final; luego la brújula vuela al encabezado.
   setTimeout(() => {
     const big = sp.querySelector('svg'), dst = src && src.getBoundingClientRect();
     if (big && dst && dst.width) {
@@ -844,8 +855,8 @@ function sweep() {
       big.style.transform = `translate(${dst.left + dst.width / 2 - (b.left + b.width / 2)}px, ${dst.top + dst.height / 2 - (b.top + b.height / 2)}px) scale(${dst.width / b.width})`;
     }
     sp.classList.add('out');
-  }, 1150);
-  setTimeout(() => { sp.remove(); root.classList.remove('boot'); }, 1900);
+  }, 1800);
+  setTimeout(() => { sp.remove(); root.classList.remove('boot'); enterPending = true; enter(); sweep(); }, 2600);
 })();
 function route() {
   const h = (location.hash || '#inicio').slice(1);
