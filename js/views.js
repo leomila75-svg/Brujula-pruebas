@@ -430,7 +430,7 @@ ${src ? `<h3 class="lec-h">Noticias en las que se basa</h3><ul class="lheads">${
 ${drivers ? `<h3 class="lec-h">Indicadores que lo confirman</h3><ul class="drvs">${drivers}</ul>` : ''}
 ${heads ? `<h3 class="lec-h">${co ? 'Más titulares de Colombia' : 'Más titulares'}</h3><ul class="lheads">${heads}</ul>` : ''}
 <a class="link block" href="#noticias">Ver todas las noticias${I.chev}</a>
-${L.ro ? `<p class="note">${esc(roDetail(L.ro))}</p>` : ''}<p class="note">Síntesis escrita por un modelo de inteligencia artificial (${esc(String(ai.modelo || '').replace(/^.*\//, ''))}) a partir de titulares públicos${medios ? ` de ${esc(medios)} y medios colombianos` : ''} y de los movimientos del mercado, a las ${esc(aiTime(ai))} (hora de Colombia). Se actualiza unas cinco veces al día. Puede contener imprecisiones: revisa las fuentes. Si prefieres la lectura automática por reglas, cámbialo en Ajustes. No es una recomendación de inversión.</p>`;
+${L.ro ? `<p class="note">${esc(roDetail(L.ro))}</p>` : ''}<p class="note">Síntesis escrita por un modelo de inteligencia artificial (${esc(String(ai.modelo || '').replace(/^.*\//, ''))}) a partir de titulares públicos${medios ? ` de ${esc(medios)}${co ? ' y medios colombianos' : ''}` : ''} y de los movimientos del mercado, a las ${esc(aiTime(ai))} (hora de Colombia). Se revisa cada hora en días hábiles; si el mercado cambia de dirección, la app vuelve a la lectura automática hasta que haya un texto nuevo. No opina sobre la Brújula, la tendencia ni la valoración: esos los da la app, arriba, con su horizonte. Puede contener imprecisiones: revisa las fuentes. Si prefieres la lectura automática por reglas, cámbialo en Ajustes. No es una recomendación de inversión.</p>`;
 }
 
 function mercadosCard(c) {

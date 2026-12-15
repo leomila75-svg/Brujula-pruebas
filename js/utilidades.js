@@ -132,7 +132,7 @@ ${nxt ? `<h3 class="lec-h">Lo que se espera</h3><ul class="ut-next">${nxt}</ul>`
   const done = A.cerrada || (ok(A.reportado) && A.reportado >= 97);
   const head = A.cerrada ? `Última temporada completa · ${esc(q)}` : `${esc(q)} · en curso`;
   return `<section class="card ut" aria-labelledby="h-ut-t"><div class="card-h"><h2 id="h-ut-t">Temporada de resultados<span class="h-sub">EE.UU. · S&amp;P 500 · ${head}</span></h2></div>
-<div class="ut-top">${ring(A.reportado)}<div class="ut-top-t"><b>${ok(A.reportado) ? `${fmt(A.reportado, 0)} % ya publicó` : 'Temporada'}</b><small>${done ? 'Temporada completa' : 'Temporada en curso'} · informe del ${esc(fd(A.informe))}</small></div></div>
+<div class="ut-top">${ring(A.reportado)}<div class="ut-top-t"><b>${ok(A.reportado) ? `${fmt(A.reportado, 0)} % ${A.cerrada ? 'había publicado' : 'ya publicó'}` : 'Temporada'}</b><small>${A.cerrada ? `Último informe de esa temporada: ${esc(fd(A.informe))}` : `${done ? 'Temporada casi completa' : 'Temporada en curso'} · informe del ${esc(fd(A.informe))}`}</small></div></div>
 ${bullet(A.superan, A.superan5, A.superan10, 100, '%', 'Superaron lo esperado (utilidades)')}
 ${ok(A.sorpresa) ? bullet(A.sorpresa, A.sorpresa5, A.sorpresa10, Math.max(12, (A.sorpresa || 0) * 1.3, (A.sorpresa5 || 0) * 1.3), ' %', 'Sorpresa agregada (cuánto por encima de lo esperado)') : ''}
 <h3 class="lec-h">Crecimiento de las utilidades del trimestre</h3>
@@ -168,24 +168,25 @@ function regionsCard(R) {
   const xs = REG.map((k) => [k, R[k]]).filter(([, x]) => x);
   if (!xs.length) return '';
   const vals = xs.flatMap(([, x]) => [x.esp_hace12, x.crec_obs]).filter(ok);
-  const lo = Math.min(0, ...vals, -5), hi = Math.max(0, ...vals, 5), rg = hi - lo;
+  const lo = Math.min(0, ...vals), hi = Math.max(5, ...vals) * 1.04, rg = hi - lo;
   const P = (v) => (((v - lo) / rg) * 100).toFixed(1);
   const rows = xs.map(([k, x]) => {
     const has = ok(x.crec_obs) && ok(x.esp_hace12);
     const d = has ? x.crec_obs - x.esp_hace12 : null;
     const db = has ? `<span class="db-t"><i class="db-z" style="left:${P(0)}%"></i><i class="db-l ${d >= 0 ? 'up' : 'dn'}" style="left:${P(Math.min(x.crec_obs, x.esp_hace12))}%;width:${(Math.abs(d) / rg * 100).toFixed(1)}%"></i><i class="db-e" style="left:${P(x.esp_hace12)}%"></i><i class="db-o" style="left:${P(x.crec_obs)}%"></i></span>`
-      : `<span class="db-t na"><small>En construcción</small></span>`;
+      : '<span class="db-t na"></span>';
     const lab = `${SHORT[k]}: esperado hace 12 meses ${pc(x.esp_hace12)}, observado ${pc(x.crec_obs)}, esperado próximos 12 meses ${pc(x.crec_esp)}, revisión 3 meses ${pc(x.rev3m)}`;
+    const r3 = ok(x.rev3m) ? `<span class="${x.rev3m > 0.2 ? 'up' : x.rev3m < -0.2 ? 'dn' : ''}">${x.rev3m > 0.2 ? '▲' : x.rev3m < -0.2 ? '▼' : '•'} ${fmtSigned(x.rev3m, 1)} % en 3 meses</span>` : '';
     return `<li><button type="button" class="ur" data-act="ut-reg" data-v="${k}" aria-label="${esc(lab)}">
-<span class="ur-n"><b>${esc(SHORT[k])}</b><small>${has ? `${pc(x.esp_hace12)} → <b class="${d >= 0 ? 'up' : 'dn'}">${pc(x.crec_obs)}</b>` : `Próx. 12 m: ${pc(x.crec_esp)}`}</small></span>${db}
-<span class="ur-f"><b>${pc(x.crec_esp)}</b><small class="${ok(x.rev3m) ? (x.rev3m > 0.2 ? 'up' : x.rev3m < -0.2 ? 'dn' : '') : ''}">${ok(x.rev3m) ? `${x.rev3m > 0.2 ? '▲' : x.rev3m < -0.2 ? '▼' : '•'} ${fmtSigned(x.rev3m, 1)} % 3m` : '—'}</small></span></button></li>`;
+<span class="ur-top"><b>${esc(SHORT[k])}</b><span class="ur-f"><small>Próx. 12 m</small><b>${pc(x.crec_esp)}</b></span></span>${db}
+<span class="ur-sub"><span>${has ? `${pc(x.esp_hace12)} → <b class="${d >= 0 ? 'up' : 'dn'}">${pc(x.crec_obs)}</b>` : 'Falta la historia de 12 meses'}</span>${r3}</span></button></li>`;
   }).join('');
   const f = xs.map(([, x]) => x.fecha).filter(Boolean).sort().pop();
   return `<section class="card ut" aria-labelledby="h-ut-r"><div class="card-h"><h2 id="h-ut-r">Por región<span class="h-sub">Crecimiento de las utilidades en 12 meses</span></h2></div>
-<div class="ur-h"><span>Región</span><span>Esperado hace 12 m → observado</span><span>Próx. 12 m</span></div>
 <ul class="urs">${rows}</ul>
+<div class="db-ax" aria-hidden="true"><span style="left:${P(0)}%">0 %</span><span style="left:100%">${fmtSigned(hi, 0)} %</span>${lo < 0 ? `<span style="left:0%">${fmtSigned(lo, 0)} %</span>` : ''}</div>
 <div class="legend left"><span><i class="dot esp"></i>Esperado hace 12 meses</span><span><i class="dot obs"></i>Observado (últimos 12 meses)</span></div>
-<p class="note">«Próx. 12 m»: crecimiento que se espera hoy para los próximos 12 meses; debajo, cuánto cambiaron esas expectativas en 3 meses (revisión). Toca una región para ver su detalle. Fichas MSCI${f ? ` al ${esc(fd(f))}` : ''}.</p></section>`;
+<p class="note">La línea va de lo que se esperaba hace 12 meses (círculo) a lo observado (punto): verde si fue mejor, roja si fue peor. «Próx. 12 m»: crecimiento que se espera hoy; a la derecha, cuánto cambiaron esas expectativas en 3 meses. Toca una región para ver su detalle. Fichas MSCI${f ? ` al ${esc(fd(f))}` : ''}.</p></section>`;
 }
 
 export function utRegSheet(c, k) {
@@ -194,7 +195,7 @@ export function utRegSheet(c, k) {
   const has = ok(x.crec_obs) && ok(x.esp_hace12);
   return `<h2>Utilidades · ${esc(SHORT[k])}</h2><p class="muted">${esc(String(x.nombre || '').replace(/^.*\((.*)\)$/, '$1'))}${x.moneda ? ` · en ${x.moneda === 'COP' ? 'pesos' : 'dólares'}` : ''}${x.fecha ? ` · ${esc(fd(x.fecha))}` : ''}</p>
 <h3 class="lec-h">Últimos 12 meses: esperado frente a observado</h3>
-${has ? `${pair(x.esp_hace12, x.crec_obs, `Esperado (${esc(fd(x.fecha_hace12))})`, 'Observado')}${diffTxt(x.esp_hace12, x.crec_obs)}` : '<p class="muted">En construcción: falta la historia de 12 meses del P/U de esta región.</p>'}
+${has ? `${pair(x.esp_hace12, x.crec_obs, `Esperado (${esc(fd(x.fecha_hace12))})`, `Observado${x.fecha_obs ? ` (${esc(fd(x.fecha_obs))})` : ''}`)}${diffTxt(x.esp_hace12, x.crec_obs)}` : '<p class="muted">En construcción: falta la historia de 12 meses del P/U de esta región.</p>'}
 <h3 class="lec-h">Próximos 12 meses</h3>
 <div class="ut-revs">${`<span class="ut-rev"><small>Crecimiento esperado</small><b>${pc(x.crec_esp)}</b></span>`}${rev(x.rev3m, 'Revisión 3 meses')}${rev(x.rev12m, 'Revisión 12 meses')}</div>
 ${x.eps_idx && x.eps_idx.length > 2 ? `<h3 class="lec-h">Utilidades esperadas a 12 meses</h3>${line(x.eps_idx, { dec: 0, base: true })}<p class="note">Índice: 100 = ${esc(fd(x.eps_idx[0][0]))}. Precio del índice ÷ P/U esperado a 12 meses, mensual.</p>` : ''}
