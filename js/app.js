@@ -18,6 +18,7 @@ import { viewMisPV, viewPvReport, pvState, simTop, goalTop, prodSheet, asesorShe
 import { PV, parseMine } from './mispv-motor.js';
 import { viewTaylor, tmState, tmModel, estTop, tmCumSeries } from './taylor.js';
 import { regimeOf } from './regimen.js';
+import { aiFor, withAI, audioState, prefetchAudio, playAudio, stopAudio } from './mercado-ia.js';
 import { seriesSheet, calSeries, wirpSeries } from './vista-mercados.js';
 import { smaSeries, sliceDays, fmt, esc } from './util.js';
 
@@ -57,9 +58,11 @@ function ctx() {
       if (L) return L;
       // Tono del día (Risk on / Risk off) con los movimientos de hoy medidos en desviaciones típicas.
       const ro = riskTone(this, scope === 'colombia' ? 'colombia' : 'global', todayZ);
-      if (scope === 'colombia') return (L = { ...lecturaColombia(DL, S, { I, V, hz, ro }), ro });
+      // Síntesis escrita con IA (Global y Colombia), si está vigente y el usuario no eligió la lectura por reglas.
+      const ai = S.ia === 0 ? null : aiFor(DL, scope);
+      if (scope === 'colombia') return (L = withAI({ ...lecturaColombia(DL, S, { I, V, hz, ro }), ro }, ai));
       // Regiones: impulsores globales; la frase de la Brújula es la de la región elegida.
-      return (L = { ...lecturaGlobal(DL, S, { ...globalX(), hz, ro }, scope === 'global' ? null : { I, V, hz, scope }), ro });
+      return (L = withAI({ ...lecturaGlobal(DL, S, { ...globalX(), hz, ro }, scope === 'global' ? null : { I, V, hz, scope }), ro }, ai));
     },
     ui: { scope, hz, cls: S.cls || 'todos', per: S.per || '1D', lecOpen: ui.lecOpen },
     q: (id) => memo[id] || (memo[id] = quote(DL, S, id)),
@@ -124,6 +127,8 @@ function doRender() {
   view.dataset.route = r;
   mountCharts(c, view);
   if (r === 'portafolio') fitFront();
+  // Audio de El mercado hoy: se descarga en segundo plano en el inicio para que «Escuchar» suene al instante.
+  if (r === 'inicio' && S.vozia !== 0) { try { const L = c.L; if (L.ai && L.ai.audio) prefetchAudio(L.ai.audio.url); } catch (e) { /* sin audio */ } }
   if (!sheet.hidden && sheetKind) refreshSheet(c);
   setStatus();
 }
@@ -237,15 +242,24 @@ function speakButtons(on) {
   });
 }
 // Voz del teléfono (la voz neuronal se quitó en la v4: Leonardo no la vio como una mejoría significativa).
-function stopAll() { stopSpeaking(); speakButtons(false); }
+function stopAll() { stopSpeaking(); stopAudio(); speakButtons(false); }
 function speakWith(text, S, buttons) {
   if (!window.speechSynthesis) { openSheet('<p class="muted">Este navegador no permite lectura en voz alta.</p>'); return; }
   speakText(text, { voiceURI: S.voice, rate: +S.rate || 1, onChange: buttons ? speakButtons : null });
   buttons && speakButtons(true);
 }
+// «Escuchar»: con la síntesis de IA suena su audio en voz neuronal; si no carga (o el usuario prefiere la voz del
+// teléfono), se lee su locución, o la lectura por reglas, con la voz del teléfono.
 function speak() {
-  if (voiceState.on || (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending))) { stopAll(); return; }
-  speakWith(lecturaSpeech(ctx().L), settings.get(), true);
+  if (audioState.on || voiceState.on || (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending))) { stopAll(); return; }
+  const L = ctx().L, S = settings.get();
+  const text = L.ai && L.ai.locucion ? L.ai.locucion : lecturaSpeech(L);
+  if (L.ai && L.ai.audio && S.vozia !== 0) {
+    speakButtons(true);
+    playAudio(L.ai.audio.url, { rate: +S.rate || 1, onChange: speakButtons }).then((ok) => { if (!ok) { speakButtons(false); speakWith(text, S, true); } });
+    return;
+  }
+  speakWith(text, S, true);
 }
 function testVoice() {
   speakWith('Así suena El mercado hoy en Brújula de Mercado: el S&P 500 sube 1,2%, la tasa del Tesoro a 10 años baja 5 pb y el peso se fortalece frente al dólar.', settings.get(), false);
@@ -350,6 +364,8 @@ document.addEventListener('click', async (e) => {
   else if (act === 'speak') speak();
   else if (act === 'test-voice') testVoice();
   else if (act === 'rate') { settings.set({ rate: +v }); render(); }
+  else if (act === 'ia') { settings.set({ ia: +v }); stopAll(); render(); }
+  else if (act === 'vozia') { settings.set({ vozia: +v }); stopAll(); render(); }
   else if (act === 'cvd') { settings.set({ cvd: v === '1' }); render(); }
   else if (act === 'auto') { settings.set({ autoRefresh: v === '1' }); render(); }
   else if (act === 'clear-cache') { cache.clear(); hydrate(); refresh(true, update); render(); }
@@ -682,11 +698,29 @@ document.addEventListener('change', (e) => {
   } else if (el.id === 'pf-from' && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) { setPf({ from: el.value }); render(); }
 });
 
+// Animaciones sutiles: la aguja de la brújula del encabezado oscila al abrir la app (una vez por sesión) y gira hacia
+// un rumbo propio de cada módulo al cambiar de pestaña; la vista nueva entra con un fundido corto. Nada se anima si el
+// teléfono tiene activada la opción de reducir el movimiento.
+const RUMBO = { inicio: 0, mercados: 45, riesgo: 90, valoracion: 135, mispv: 180, taylor: 180, 'informe-pv': 180, portafolio: 225, noticias: 270, ajustes: 315, reporte: 0 };
+const quiet = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lastRoute = null;
+function animateRoute(r) {
+  const deg = RUMBO[r] != null ? RUMBO[r] : r.startsWith('activo-') ? 45 : 0;
+  document.documentElement.style.setProperty('--rumbo', `${deg}deg`);
+  if (lastRoute && lastRoute !== r && !quiet()) { view.classList.remove('vfade'); void view.offsetWidth; view.classList.add('vfade'); }
+  lastRoute = r;
+}
+(function boot() {
+  let first = true;
+  try { first = !sessionStorage.getItem('bm-boot'); sessionStorage.setItem('bm-boot', '1'); } catch (e) { /* sin almacenamiento de sesión */ }
+  if (first && !quiet()) { document.documentElement.classList.add('boot'); setTimeout(() => document.documentElement.classList.remove('boot'), 1500); }
+})();
 function route() {
   const h = (location.hash || '#inicio').slice(1);
   ui.route = /^(inicio|mispv|taylor|informe-pv|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
   if (!sheet.hidden) closeSheet();
   render();
+  animateRoute(ui.route);
   window.scrollTo(0, 0);
   if (ui.route === 'portafolio' && pfState(settings.get()).tab === 'efic') fitEfic();
 }

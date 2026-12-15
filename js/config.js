@@ -14,6 +14,8 @@ export const CAL_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-
 export const WIRP_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/wirp.json';
 // Alertas de riesgo (VIX y volatilidad), revisadas cada hora en GitHub en días hábiles.
 export const ALR_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/alertas.json';
+// «El mercado hoy» escrito con IA y su audio con voz neuronal (Kokoro), unas cinco veces al día.
+export const MH_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/mercado_hoy.json';
 // Clave pública VAPID para las notificaciones (la privada vive solo como secreto de GitHub).
 export const VAPID_PUBLIC = 'BDnOO9AqOrMvqvTlw6DPlPw3OgjzMKmul6lleDdeUK44VLKQYknuZEyD82bPhgVwVMbdKSW-BuJguyLXZ5t227Q';
 
@@ -140,7 +142,8 @@ export const TTL = {
   val: 2 * 3600e3,
   ret: 6 * 3600e3,
   cal: 3 * 3600e3,
-  alr: 20 * 60e3
+  alr: 20 * 60e3,
+  mh: 15 * 60e3
 };
 
 export const KEY_LINKS = {

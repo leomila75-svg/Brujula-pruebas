@@ -6,6 +6,7 @@ import { rankedNews } from './lectura.js';
 import { roBar, roDetail } from './riskonoff.js';
 import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay } from './indices.js';
 import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
+import { aiTime, audioState } from './mercado-ia.js';
 import { sinceStrip } from './visita.js';
 import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
 import { regimeOf, regimeCard } from './regimen.js';
@@ -309,7 +310,12 @@ function newsLink(n) {
   return n.url ? `<a class="drv-n" href="${esc(n.url)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="drv-n">${inner}</span>`;
 }
 function speakBtn() {
-  return `<button type="button" class="pill-btn" data-act="speak" aria-label="${voiceState.on ? 'Detener la lectura' : 'Escuchar El mercado hoy'}">${voiceState.on ? `${I.stop}Detener` : `${I.play}Escuchar`}</button>`;
+  const on = voiceState.on || audioState.on;
+  return `<button type="button" class="pill-btn" data-act="speak" aria-label="${on ? 'Detener la lectura' : 'Escuchar El mercado hoy'}">${on ? `${I.stop}Detener` : `${I.play}Escuchar`}</button>`;
+}
+// Marca de la síntesis escrita con IA (hora de Bogotá).
+function aiTag(L) {
+  return L.ai ? `<p class="ai-tag"><span class="ai-star" aria-hidden="true">✦</span>Escrita con IA · ${esc(aiTime(L.ai))}</p>` : '';
 }
 function lecScope(c, L) {
   const co = L.scope === 'colombia';
@@ -321,7 +327,7 @@ export function lecturaStrip(c) {
   const L = c.L, open = !!c.ui.lecOpen;
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec-strip${open ? ' open' : ''}" aria-labelledby="h-lec"><div class="ls-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
-${roBar(L.ro)}<button type="button" class="ls-lead" data-act="lec-toggle" aria-expanded="${open}" aria-controls="ls-more"><span class="lead">${esc(L.headline || 'Preparando El mercado hoy…')}</span><span class="ls-more-t">${open ? 'Ver menos' : 'Ver más'}${I.chev}</span></button>
+${roBar(L.ro)}${aiTag(L)}<button type="button" class="ls-lead" data-act="lec-toggle" aria-expanded="${open}" aria-controls="ls-more"><span class="lead">${esc(L.headline || 'Preparando El mercado hoy…')}</span><span class="ls-more-t">${open ? 'Ver menos' : 'Ver más'}${I.chev}</span></button>
 <div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></div></section>`;
@@ -330,7 +336,7 @@ export function lecturaCard(c) {
   const L = c.L;
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec" aria-labelledby="h-lec"><div class="card-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
-${roBar(L.ro)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></section>`;
 }
@@ -360,6 +366,7 @@ export function lecturaSheet(c) {
     return `<li>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${inner}</a>` : inner}</li>`;
   }).join('');
   const reg = !co && c.ui.scope !== 'global' ? scopeName(c.ui.scope) : '';
+  if (L.ai) return aiSheet(c, L, drivers, watch, heads, co);
   return `<h2>El mercado hoy · ${esc(lecScope(c, L))}</h2>${roBar(L.ro)}<div class="sh-act">${speakBtn()}</div>
 <p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.body || 'Sin datos suficientes todavía.')}</p>
 ${drivers ? `<h3 class="lec-h">Qué lo está moviendo</h3><ul class="drvs">${drivers}</ul>` : ''}
@@ -367,6 +374,28 @@ ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` :
 ${heads ? `<h3 class="lec-h">${co ? 'Más titulares de Colombia' : 'Más titulares'}</h3><ul class="lheads">${heads}</ul>` : ''}
 <a class="link block" href="#noticias">Ver todas las noticias${I.chev}</a>
 ${L.ro ? `<p class="note">${esc(roDetail(L.ro))}</p>` : ''}<p class="note">Lectura automática con reglas sobre los datos de ${co ? 'TRM, Twelve Data, FRED, Yahoo Finance y Google Noticias' : 'FRED, Yahoo Finance, Twelve Data, Finnhub y Google Noticias'}; cada impulsor muestra el titular más relacionado. ${reg ? `Los impulsores son globales; las cifras de la Brújula son las de ${esc(reg)}. ` : ''}${co ? 'Elige «Global» en la Brújula para ver la lectura internacional.' : 'Elige «Colombia» en la Brújula para ver la lectura local.'} No es una recomendación de inversión.</p>`;
+}
+
+// Lectura completa con IA: el análisis en párrafos, qué implica para cada mercado, qué vigilar, las fuentes citadas y,
+// abajo, los impulsores medidos por la app (indicadores) y más titulares.
+function aiSheet(c, L, drivers, watch, heads, co) {
+  const ai = L.ai;
+  const paras = (L.paras || []).map((t) => `<p class="body ai-p">${esc(t)}</p>`).join('');
+  const imp = (ai.implicaciones || []).map((x) => `<li><b>${esc(x.mercado)}</b><span>${esc(x.texto)}</span></li>`).join('');
+  const src = (ai.fuentes || []).map((n) => {
+    const inner = `<span class="lh-t">${esc(n.titulo)}</span><small>${esc([n.medio, n.hora].filter(Boolean).join(' · '))}</small>`;
+    return `<li>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener">${inner}</a>` : inner}</li>`;
+  }).join('');
+  const medios = (ai.rss || []).filter((m) => m !== 'Google Noticias').slice(0, 6).join(', ');
+  return `<h2>El mercado hoy · ${esc(lecScope(c, L))}</h2>${roBar(L.ro)}${aiTag(L)}<div class="sh-act">${speakBtn()}</div>
+<p class="lead">${esc(L.headline)}</p>${paras || `<p class="body">${esc(L.body)}</p>`}
+${imp ? `<h3 class="lec-h">Qué implica para cada mercado</h3><ul class="ai-imp">${imp}</ul>` : ''}
+${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
+${src ? `<h3 class="lec-h">Noticias en las que se basa</h3><ul class="lheads">${src}</ul>` : ''}
+${drivers ? `<h3 class="lec-h">Indicadores que lo confirman</h3><ul class="drvs">${drivers}</ul>` : ''}
+${heads ? `<h3 class="lec-h">${co ? 'Más titulares de Colombia' : 'Más titulares'}</h3><ul class="lheads">${heads}</ul>` : ''}
+<a class="link block" href="#noticias">Ver todas las noticias${I.chev}</a>
+${L.ro ? `<p class="note">${esc(roDetail(L.ro))}</p>` : ''}<p class="note">Síntesis escrita por un modelo de inteligencia artificial (${esc(String(ai.modelo || '').replace(/^.*\//, ''))}) a partir de titulares públicos${medios ? ` de ${esc(medios)} y medios colombianos` : ''} y de los movimientos del mercado, a las ${esc(aiTime(ai))} (hora de Colombia). Se actualiza unas cinco veces al día. Puede contener imprecisiones: revisa las fuentes. Si prefieres la lectura automática por reglas, cámbialo en Ajustes. No es una recomendación de inversión.</p>`;
 }
 
 function mercadosCard(c) {
@@ -662,8 +691,11 @@ function voiceCard(S) {
   const cur = pickVoice(S.voice);
   const opts = list.length ? list.map((v) => `<option value="${esc(v.voiceURI)}"${cur && cur.voiceURI === v.voiceURI ? ' selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')
     : `<option value="">${typeof speechSynthesis !== 'undefined' && speechSynthesis.getVoices().length ? 'No hay voces en español instaladas: se usará la del sistema' : 'Voz del sistema (cargando la lista…)'}</option>`;
-  return `<section class="card"><div class="card-h"><h2>Voz de «Escuchar»</h2></div>
-<p class="note pre">Si suena robótica, en iPhone o iPad descarga una voz «Mejorada» o «Premium» (por ejemplo, Paulina, de México) en Ajustes del sistema › Accesibilidad › Contenido leído › Voces › Español, y elígela aquí.</p>
+  const ia = S.ia === 0 ? '0' : '1', vz = S.vozia === 0 ? '0' : '1';
+  return `<section class="card"><div class="card-h"><h2>El mercado hoy y «Escuchar»</h2></div>
+<div class="toggle"><span><b>Síntesis</b><small>Escrita con IA a partir de noticias, o por reglas sobre los datos</small></span>${seg('ia', [['1', 'Con IA'], ['0', 'Por reglas']], ia, 'Síntesis de El mercado hoy')}</div>
+<div class="toggle"><span><b>Voz</b><small>Neuronal (grabada en el servidor) o la del teléfono</small></span>${seg('vozia', [['1', 'Neuronal'], ['0', 'Teléfono']], vz, 'Voz de Escuchar')}</div>
+<p class="note pre">La voz neuronal acompaña la síntesis con IA. Si usas la del teléfono y suena robótica, en iPhone o iPad descarga una voz «Mejorada» o «Premium» (por ejemplo, Paulina, de México) en Ajustes del sistema › Accesibilidad › Contenido leído › Voces › Español, y elígela aquí.</p>
 <div class="field"><label for="voice-sel">Voz del teléfono</label><div class="inrow"><select id="voice-sel">${opts}</select></div></div>
 <div class="inrow"><button type="button" class="btn sm ghost" data-act="test-voice">Probar</button></div>
 <div class="toggle"><span><b>Velocidad</b><small>Ritmo de la lectura</small></span>${seg('rate', [['0.92', 'Pausada'], ['1', 'Normal'], ['1.08', 'Ágil']], String(+S.rate || 1), 'Velocidad de la voz')}</div></section>`;

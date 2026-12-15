@@ -1213,3 +1213,26 @@ a.drv-n:hover .dn-t, a.drv-n:focus-visible .dn-t { text-decoration: underline; }
 .tm-est-h h2 { margin: 0; }
 @media (max-width: 699px) { .tm-sls .pf-slh { gap: 4px; } .tm-sls .pf-slh label { font-size: 12px; } .tm-sls .pf-slh output { font-size: 12px; } }
 .pv-sls li, .tm-sls li { display: block; }
+
+/* ---------- Animaciones sutiles (v5) ---------- */
+.brand .cmp-n { transform-box: view-box; transform-origin: 16px 16px; transform: rotate(var(--rumbo, 0deg)); transition: transform .45s cubic-bezier(.34, 1.4, .5, 1); }
+html.boot .brand .cmp-n { animation: cmp-swing 1.15s cubic-bezier(.3, .7, .4, 1) both; transition: none; }
+@keyframes cmp-swing {
+  0% { transform: rotate(-70deg); } 30% { transform: rotate(48deg); } 52% { transform: rotate(-24deg); }
+  70% { transform: rotate(11deg); } 85% { transform: rotate(-4deg); } 100% { transform: rotate(var(--rumbo, 0deg)); }
+}
+html.boot #view { animation: view-in .6s .25s ease-out both; }
+#view.vfade { animation: view-in .22s ease-out both; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .brand .cmp-n { transition: none; } html.boot .brand .cmp-n, html.boot #view, #view.vfade { animation: none; }
+}
+
+/* ---------- El mercado hoy con IA (v5) ---------- */
+.ai-tag { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 12px; color: var(--t3, #8a94a6); letter-spacing: .01em; }
+.ai-star { color: #D9B56C; font-size: 12px; line-height: 1; }
+.ai-imp { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ai-imp li { display: grid; gap: 2px; padding: 9px 11px; border-radius: 10px; background: var(--s2); }
+.ai-imp li b { font-size: 13px; }
+.ai-imp li span { font-size: 14px; line-height: 1.45; }
+.ai-p + .ai-p { margin-top: 10px; }
