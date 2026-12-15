@@ -6,6 +6,7 @@ import * as U from './util.js';
 import { quote, tagNews, retSeries, inst } from './model.js';
 import { fmtDate } from './charts.js';
 import { catalyst } from './catalizador.js';
+import { valYears } from './indices.js';
 
 const { fmt, fmtSigned } = U;
 const bp = (x) => (x == null || !isFinite(x) ? null : x * 100);
@@ -327,7 +328,7 @@ export function lecturaGlobal(D, S, X, RX = null) {
       const main = rank(drivers, 1, 1)[0];
       desc = main && main.score >= 1 ? `sin dirección clara en las acciones; el foco está en ${main.tag.toLowerCase()}${main.fig ? ` (${main.fig})` : ''}` : 'sesión tranquila, sin una dirección clara en las acciones';
     }
-    headline = storyHeadline(tone, lead, `${tone}: ${desc}`);
+    headline = storyHeadline(tone, lead, cap1(desc));
   }
 
   // --- Resumen ---
@@ -345,7 +346,7 @@ export function lecturaGlobal(D, S, X, RX = null) {
   if (fondo) mid.push(fondo);
   const WHO = { us: 'de EE.UU.', eu: 'de la zona euro', cn: 'de China', em: 'de emergentes' };
   const IX = RX || X, who = RX ? WHO[RX.scope] || '' : 'global';
-  const insLine = instSentence(IX, who);
+  const insLine = instSentence(IX, who, false, valYears(S));
   if (insLine) mid.push(insLine);
   body.push(...mid);
   const insIdx = insLine ? body.length - 1 : -1;
@@ -367,7 +368,7 @@ export function lecturaGlobal(D, S, X, RX = null) {
   if (foco) body.push(foco);
   // Versión hablada: la frase de los instrumentos se acorta y se omite el conteo de temas.
   const spokenBody = body.slice();
-  if (insIdx >= 0) spokenBody[insIdx] = instSentence(IX, who, true);
+  if (insIdx >= 0) spokenBody[insIdx] = instSentence(IX, who, true, valYears(S));
   const bodyText = body.join(' ') + themeSentence(top, 'de las últimas horas');
 
   // --- Qué vigilar ---
@@ -551,7 +552,6 @@ export function lecturaColombia(D, S, X) {
   const lead = drv.find((d) => d.catalyst && d.catalyst.para && !d.catalyst.contra);
   // Tono del día para Colombia: Risk on / Risk off (acciones, peso y TES), idea 7 de la v4.
   const ro = X && X.ro;
-  if (ro && ro.ok) headline = `${ro.label}: ${headline.charAt(0).toLowerCase()}${headline.slice(1)}`;
   if (lead && ok(cop && cop.value)) {
     const tone = ro && ro.ok ? ro.label : cd >= 0.4 ? 'Peso débil' : cd <= -0.4 ? 'Peso firme' : abs(ed) >= 0.8 ? (ed > 0 ? 'Acciones colombianas al alza' : 'Acciones colombianas a la baja') : 'Jornada tranquila';
     headline = storyHeadline(tone, lead, headline);
@@ -560,7 +560,7 @@ export function lecturaColombia(D, S, X) {
   // --- Resumen ---
   const body = [];
   if (lead) body.push(`En lo local, el foco está en ${lead.catalyst.para}. ${lead.catalyst.mech || ''}`.trim());
-  const hzLine = instSentence(X, 'de Colombia');
+  const hzLine = instSentence(X, 'de Colombia', false, valYears(S));
   const hzIdx = body.length;
   if (hzLine) body.push(hzLine);
   const short = [lead ? `En lo local, el foco está en ${shortPara(lead.catalyst.para)}. ${lead.catalyst.mech || ''}`.trim() : null, firstSentence(hzLine)].filter(Boolean);
@@ -579,7 +579,7 @@ export function lecturaColombia(D, S, X) {
   if (ok(peC) && peC <= 8) watch.push(`P/U del COLCAP en ${fmt(peC, 1)}x sobre las utilidades esperadas del año: el mercado local ya descuenta bastante riesgo.`);
 
   const spokenBody = body.slice();
-  if (hzLine) spokenBody[hzIdx] = instSentence(X, 'de Colombia', true);
+  if (hzLine) spokenBody[hzIdx] = instSentence(X, 'de Colombia', true, valYears(S));
   return { scope: 'colombia', headline, body: bodyText, short: short.join(' '), spoken: spokenBody.filter(Boolean).join(' '), drivers: drv, watch: watch.slice(0, 3), headlines, asOf: U.dateAt(trm) };
 }
 
@@ -605,11 +605,12 @@ function storyHeadline(tone, lead, fallback) {
   const para = shortPara(lead.catalyst.para);
   const v = VERB[lead.key];
   const fig = lead.key === 'acciones' && lead.catalyst.type === 'ai' && lead.figTech ? lead.figTech : lead.fig;
-  if (!v || !lead.move) return `${tone}: el foco está en ${para}${fig ? `; ${fig}` : ''}`;
+  if (!v || !lead.move) return `El foco está en ${para}${fig ? `; ${fig}` : ''}`;
   let verb = v[lead.move > 0 ? 0 : 1][isPlural(para) ? 1 : 0];
   if (lead.key === 'acciones' && lead.catalyst.type === 'ai') verb = verb.replace('las acciones', 'la tecnología');
-  return `${tone}: ${para} ${verb}${fig ? `; ${fig}` : ''}`;
+  return `${cap1(para)} ${verb}${fig ? `; ${fig}` : ''}`;
 }
+const cap1 = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 
 // ---------- Frases de los instrumentos ----------
 const PER = { dia: 'hoy', semana: 'en promedio en la semana', mes: 'en promedio en el mes', ytd: 'en promedio en el año', desde: 'en promedio en el período' };
@@ -627,17 +628,19 @@ function insight(A, T, Va) {
   if (a >= 60 && ok(t) && t < 40) return 'El apetito llega con la tendencia aún bajista: es un rebote que falta confirmar.';
   return '';
 }
-function instSentence(X, who, spoken = false) {
+// Horizonte de cada indicador en palabras (el mismo que muestran las tarjetas).
+export const HZ_TXT = { dia: 'hoy', semana: 'promedio de la semana', mes: 'promedio del mes', ytd: 'promedio del año', desde: 'promedio desde la fecha elegida' };
+function instSentence(X, who, spoken = false, years = 5) {
   const A = X && X.V && X.V.apetito;
   if (!A || !ok(A.value)) return '';
-  const h = A.horizon;
+  const h = A.horizon, hz = HZ_TXT[h] || 'hoy';
   const dl = ok(A.delta) && abs(A.delta) >= 1 ? `, ${fmt(abs(A.delta), 0)} ${abs(A.delta) >= 1.5 ? 'puntos' : 'punto'} ${A.delta > 0 ? 'más' : 'menos'} ${THAN[h]}` : `, estable ${CMP[h]}`;
-  let s = `La Brújula ${who} marca ${fmt(A.value, 0)} de 100 ${PER[h]} (${APZ[A.zone] || A.zone.toLowerCase()})${dl}.`;
+  let s = `La Brújula ${who} (${hz}) marca ${fmt(A.value, 0)} de 100, ${APZ[A.zone] || A.zone.toLowerCase()}${dl}.`;
   const T = X.V.tendencia, Va = X.V.valoracion;
   const p = [];
-  if (T && ok(T.value)) p.push(spoken ? `la tendencia es ${T.zone.toLowerCase()}` : `la tendencia es ${T.zone.toLowerCase()} (${fmt(T.value, 0)})`);
-  if (Va && ok(Va.value)) p.push(spoken ? `la valoración, ${Va.zone.toLowerCase()}` : `la valoración, ${Va.zone.toLowerCase()} (${fmt(Va.value, 0)})`);
-  if (p.length) s += ` ${p[0].charAt(0).toUpperCase()}${p[0].slice(1)}${p[1] ? ` y ${p[1]}` : ''}.`;
+  if (T && ok(T.value)) p.push(spoken ? `la tendencia de ${hz} es ${T.zone.toLowerCase()}` : `la tendencia (${hz}) es ${T.zone.toLowerCase()}, ${fmt(T.value, 0)} de 100`);
+  if (Va && ok(Va.value)) p.push(spoken ? `la valoración de ${hz} frente a los últimos ${years} años es ${Va.zone.toLowerCase()}` : `la valoración (${hz} frente a los últimos ${years} años) es ${Va.zone.toLowerCase()}, ${fmt(Va.value, 0)} de 100`);
+  if (p.length) s += ` ${p[0].charAt(0).toUpperCase()}${p[0].slice(1)}${p[1] ? `; ${p[1]}` : ''}.`;
   const ins = insight(A, T, Va);
   return ins ? `${s} ${ins}` : s;
 }
@@ -671,7 +674,8 @@ function regimeSentence({ eq, y, v, dol, day }) {
 // Guion para la lectura en voz alta: titular, hilo conductor, impulsores con su noticia y qué vigilar,
 // enlazados con conectores para que suene como un comentario y no como una lista.
 export function lecturaSpeech(L) {
-  const parts = [L.scope === 'colombia' ? 'El mercado hoy en Colombia.' : 'El mercado hoy.', L.headline + '.', L.spoken || L.body];
+  const tono = L.ro && L.ro.ok ? `Tono de hoy: ${L.ro.label.replace(/^Risk/, 'risk')}.` : '';
+  const parts = [L.scope === 'colombia' ? 'El mercado hoy en Colombia.' : 'El mercado hoy.', tono, L.headline + '.', L.spoken || L.body];
   const ds = L.drivers || [];
   const CON = ['Primero', 'En segundo lugar', 'En tercer lugar', 'Además', 'También'];
   if (ds.length) parts.push('Veamos qué lo está moviendo.');

@@ -39,8 +39,8 @@ export function roBar(T) {
   const segs = [3, 2, 1, 0, 1, 2, 3].map((lv, i) => `<i class="ro-s ${i < 3 ? 'off' : i > 3 ? 'on' : 'neu'} l${lv}"></i>`).join('');
   const fmtZ = (z) => `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1).replace('.', ',')}σ`;
   const det = T.parts.map((p) => `${p.label} ${fmtZ(p.s)}`).join(' · ');
-  return `<div class="ro" role="img" aria-label="${T.label}. Puntaje ${fmtZ(T.score)}: ${det}"><div class="ro-bar">${segs}<b class="ro-mk" style="left:${pos.toFixed(1)}%"></b></div>
-<div class="ro-lab"><span>Risk off</span><span class="ro-now ro-${T.dir}">${T.label}</span><span>Risk on</span></div></div>`;
+  return `<div class="ro" role="img" aria-label="Tono de hoy: ${T.label}. Puntaje ${fmtZ(T.score)}: ${det}"><div class="ro-bar">${segs}<b class="ro-mk" style="left:${pos.toFixed(1)}%"></b></div>
+<div class="ro-lab"><span>Risk off</span><span class="ro-now ro-${T.dir}"><small>Tono de hoy:</small> ${T.label}</span><span>Risk on</span></div></div>`;
 }
 export function roDetail(T) {
   if (!T || !T.parts || !T.parts.length) return '';

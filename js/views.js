@@ -2,7 +2,7 @@
 import { CLASSES, KEY_LINKS, VERSION, TICKER } from './config.js';
 import { gauge, spark, zoneBar, riskMatrix, riskRadar, fmtDate } from './charts.js';
 import { quote, tilesFor, heatmap, PERIODS, VMAX, tagNews, inst, retSeries } from './model.js';
-import { rankedNews } from './lectura.js';
+import { rankedNews, HZ_TXT } from './lectura.js';
 import { roBar, roDetail } from './riskonoff.js';
 import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay, memoria } from './indices.js';
 import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
@@ -249,7 +249,7 @@ export function instCard(c, kind) {
   if (!V || V.value == null) return `<section class="card inst" aria-labelledby="h-${kind}">${head}${isVal ? valEmpty(c, V) : '<p class="muted">Sin datos suficientes todavía.</p>'}</section>`;
   const z = zIdx(V.value);
   return `<section class="card inst" aria-labelledby="h-${kind}">${head}
-<div class="in-top"><b class="in-v z${z}">${Math.round(V.value)}</b><span class="in-z"><strong>${esc(V.zone)}</strong><small class="t-${dTone(kind, V.delta)}">${esc(deltaTxt(V, true))}</small></span></div>
+<div class="in-top"><b class="in-v z${z}">${Math.round(V.value)}</b><span class="in-z"><strong>${esc(V.zone)}</strong><small class="in-hz">${esc(cap(HZ_TXT[c.ui.hz] || 'hoy'))}${isVal ? ` frente a ${valYears(c.S)} años` : ''}</small><small class="t-${dTone(kind, V.delta)}">${esc(deltaTxt(V, true))}</small></span></div>
 ${zoneBar(V.value, V.prev, `${K.title}: ${Math.round(V.value)} de 100, ${V.zone}`)}<div class="zb-lab" aria-hidden="true">${ZLAB[kind].map((t) => `<span>${t}</span>`).join('')}</div>
 <div class="ichart sm" data-chart="inst" data-kind="${chartKind(kind)}" aria-hidden="true"></div>
 ${isVal ? `<a class="cm-btn" href="#valoracion" aria-label="Ver Valoración por región"><ul class="cms">${compRows(V, kind)}</ul></a><a class="link block" href="#valoracion">Ver Valoración por región${I.chev}</a>` : `<button type="button" class="cm-btn" data-act="pillar" data-v="${kind}" aria-label="Ver los componentes de ${K.title}"><ul class="cms">${compRows(V, kind)}</ul></button>`}
@@ -328,9 +328,25 @@ function speakBtn() {
   const on = voiceState.on || audioState.on;
   return `<button type="button" class="pill-btn" data-act="speak" aria-label="${on ? 'Detener la lectura' : 'Escuchar El mercado hoy'}">${on ? `${I.stop}Detener` : `${I.play}Escuchar`}</button>`;
 }
-// Marca de la síntesis escrita con IA (hora de Bogotá).
+// Marca de la síntesis escrita con IA (hora de Bogotá) o, si quedó desactualizada, aviso de que se muestra la
+// lectura automática con los datos de este momento.
 function aiTag(L) {
-  return L.ai ? `<p class="ai-tag"><span class="ai-star" aria-hidden="true">✦</span>Escrita con IA · ${esc(aiTime(L.ai))}</p>` : '';
+  if (L.ai) return `<p class="ai-tag"><span class="ai-star" aria-hidden="true">✦</span>Escrita con IA · ${esc(aiTime(L.ai))}</p>`;
+  if (L.aiStale) return `<p class="ai-tag stale">${I.info}<span>Lectura automática con datos de ahora: la de IA (${esc(aiTime(L.aiStale))}) ${esc(L.aiStale.why)}. Se renueva cada hora.</span></p>`;
+  return '';
+}
+// Los indicadores de la app, con lo que miden y su horizonte (los mismos de las tarjetas). La síntesis con IA no
+// opina sobre ellos: los muestra la app, para que El mercado hoy y las tarjetas digan siempre lo mismo.
+export function indRow(c) {
+  const V = c.V || {}, hz = HZ_TXT[c.ui.hz] || 'hoy', y = valYears(c.S);
+  const items = [['apetito', 'Brújula', `(${hz})`], ['tendencia', 'Tendencia', `(${hz})`], ['valoracion', 'Valoración', `(${hz} frente a ${y} ${y === 1 ? 'año' : 'años'})`]]
+    .map(([k, lab, h]) => {
+      const X = V[k];
+      if (!X || X.value == null) return '';
+      const v = Math.round(X.value);
+      return `<button type="button" class="ind z${zIdx(v)}" data-act="pillar" data-v="${k}" aria-label="${esc(`${lab} ${h}: ${v} de 100, ${X.zone}`)}"><small>${lab} <span>${esc(h)}</span></small><b>${v}<i>·</i>${esc(X.zone)}</b></button>`;
+    }).filter(Boolean);
+  return items.length ? `<div class="inds">${items.join('')}</div>` : '';
 }
 function lecScope(c, L) {
   const co = L.scope === 'colombia';
@@ -347,7 +363,7 @@ export function lecturaStrip(c) {
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec-strip${open ? ' open' : ''}" aria-labelledby="h-lec"><div class="ls-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
 ${roBar(L.ro)}${aiTag(L)}<button type="button" class="ls-lead" data-act="lec-toggle" aria-expanded="${open}" aria-controls="ls-more"><span class="lead">${esc(L.headline || 'Preparando El mercado hoy…')}</span><span class="ls-more-t">${open ? 'Ver menos' : 'Ver más'}${I.chev}</span></button>
-${pvLine(c, true)}<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${indRow(c)}${pvLine(c, true)}<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></div></section>`;
 }
@@ -355,7 +371,7 @@ export function lecturaCard(c) {
   const L = c.L;
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec" aria-labelledby="h-lec"><div class="card-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
-${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>${pvLine(c, true)}
+${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p>${indRow(c)}<p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>${pvLine(c, true)}
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></section>`;
 }
@@ -387,7 +403,7 @@ export function lecturaSheet(c) {
   const reg = !co && c.ui.scope !== 'global' ? scopeName(c.ui.scope) : '';
   if (L.ai) return aiSheet(c, L, drivers, watch, heads, co);
   return `<h2>El mercado hoy · ${esc(lecScope(c, L))}</h2>${roBar(L.ro)}<div class="sh-act">${speakBtn()}</div>
-<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.body || 'Sin datos suficientes todavía.')}</p>
+${aiTag(L)}<p class="lead">${esc(L.headline)}</p>${indRow(c)}<p class="body">${esc(L.body || 'Sin datos suficientes todavía.')}</p>
 ${drivers ? `<h3 class="lec-h">Qué lo está moviendo</h3><ul class="drvs">${drivers}</ul>` : ''}
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 ${heads ? `<h3 class="lec-h">${co ? 'Más titulares de Colombia' : 'Más titulares'}</h3><ul class="lheads">${heads}</ul>` : ''}
@@ -407,7 +423,7 @@ function aiSheet(c, L, drivers, watch, heads, co) {
   }).join('');
   const medios = (ai.rss || []).filter((m) => m !== 'Google Noticias').slice(0, 6).join(', ');
   return `<h2>El mercado hoy · ${esc(lecScope(c, L))}</h2>${roBar(L.ro)}${aiTag(L)}<div class="sh-act">${speakBtn()}</div>
-<p class="lead">${esc(L.headline)}</p>${paras || `<p class="body">${esc(L.body)}</p>`}${pvLine(c, false)}
+<p class="lead">${esc(L.headline)}</p>${indRow(c)}${paras || `<p class="body">${esc(L.body)}</p>`}${pvLine(c, false)}
 ${imp ? `<h3 class="lec-h">Qué implica para cada mercado</h3><ul class="ai-imp">${imp}</ul>` : ''}
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 ${src ? `<h3 class="lec-h">Noticias en las que se basa</h3><ul class="lheads">${src}</ul>` : ''}
@@ -627,7 +643,7 @@ export function viewAsset(c, id, range) {
   ];
   const yfTxt = it.yf ? (it.yf.fut ? `Yahoo Finance (índice ${it.yf.cash} en sesión; futuro ${it.yf.futName || it.yf.fut} fuera de ella)` : it.yf.etf ? 'Yahoo Finance (preapertura)' : `Yahoo Finance (${it.yf.cash})`) : '';
   const src = it.hist && it.hist.val ? 'Banco de la República (SUAMECA), vía el proceso diario de datos de la app' : [yfTxt, it.live ? (it.live.fh ? 'Finnhub en vivo' : 'Twelve Data en vivo') : '', it.hist ? (it.hist.fred ? `historia FRED (${it.hist.fred})` : it.hist.td ? 'historia Twelve Data' : it.hist.yf ? 'historia Yahoo Finance' : 'TRM datos.gov.co') : ''].filter(Boolean).join(' · ');
-  const why = whyFor(c.D, id), fav = favs(c).includes(id);
+  const why = whyFor(c.D, id, q && q.chg), fav = favs(c).includes(id);
   return `<div class="det-h"><a class="back" href="#mercados">${I.back}Mercados</a><button type="button" class="fav-b" data-act="fav" data-v="${id}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}">${fav ? '★' : '☆'}<span>${fav ? 'En Mi lista' : 'Mi lista'}</span></button></div>
 <h1 class="page-h">${esc(it.name)}<small>${esc(it.sub)}</small></h1>
 <div class="det-px"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}<small>${esc(asOfText(q))}</small></span></div>
@@ -754,6 +770,7 @@ ${keyField('twelvedata', 'Twelve Data', 'Divisas y cripto en vivo, e historia de
 ${alertsCard(c)}
 <section class="card"><div class="card-h"><h2>Preferencias</h2></div>
 <div class="toggle"><span><b>Colores accesibles</b><small>Azul/naranja en lugar de verde/rojo</small></span>${seg('cvd', [['0', 'Verde/Rojo'], ['1', 'Azul/Naranja']], S.cvd ? '1' : '0', 'Paleta de variaciones')}</div>
+<div class="toggle"><span><b>Animaciones</b><small>Brújula al abrir, agujas y cifras que se mueven. Funcionan aunque el teléfono tenga «Reducir movimiento»</small></span>${seg('anim', [['1', 'Sí'], ['0', 'No']], S.anim === 0 ? '0' : '1', 'Animaciones')}</div>
 <div class="toggle"><span><b>Actualización automática</b><small>Cada minuto, con la app abierta</small></span>${seg('auto', [['1', 'Sí'], ['0', 'No']], S.autoRefresh ? '1' : '0', 'Actualización automática')}</div></section>
 ${voiceCard(S)}
 <section class="card"><div class="card-h"><h2>Llevar la configuración a otro equipo</h2></div>
@@ -864,10 +881,14 @@ ${step(4, 'Elige tu región y escucha', '<small>En Inicio elige la región en el
 // Arriba: qué tan cara está cada región frente a su propia historia (horizonte de comparación elegible: 1, 3, 5 o 10 años),
 // con sus tres partes. Abajo: el detalle de la región elegida (por horizonte, serie, componentes e historia).
 const GRP_SCOPE = { us: 'us', ez: 'eu', cn: 'cn', em: 'em', co: 'colombia' };
+// Valoración y Utilidades comparten pestaña: un selector arriba a la derecha cambia de módulo.
+export function utHead(title, btn, sub, cur = 'ut') {
+  return `<div class="pv-h1row"><h1 class="page-h">${title}${btn}<small>${sub}</small></h1><nav class="seg sm pv-mod" aria-label="Módulo"><a href="#valoracion" aria-current="${cur === 'val' ? 'page' : 'false'}">Valoración</a><a href="#utilidades" aria-current="${cur === 'ut' ? 'page' : 'false'}">Utilidades</a></nav></div>`;
+}
 export function viewValuation(c) {
   const G = c.G, Gv = G && (G.V.valView || G.V.valoracion), vp = valPart(c.S), y = valYears(c.S), sel = c.ui.scope;
   const nt = infoNote('Valoración', `${methodPara('Valoración')}<p>${esc(EXPL.valoracion)}</p><p><b>Comparar con.</b> Cada parte se ubica como percentil de su propia historia en los últimos 1, 3, 5 o 10 años: 0 = lo más barato del período, 100 = lo más caro. Una ventana corta compara con el régimen reciente; una larga, con el ciclo completo.</p><p><b>Global</b> = promedio de las regiones ponderado por capitalización bursátil (MSCI). Las partes de cada región son las de hoy; el puntaje de la región es el del período elegido.</p>`);
-  const head = `<h1 class="page-h">Valoración${nt.btn}<small>Frente a los últimos ${y} ${y === 1 ? 'año' : 'años'} · ${esc(hzName(c.ui.hz))}</small></h1>${nt.div}${valSel(c)}`;
+  const head = `${utHead('Valoración', nt.btn, `Frente a los últimos ${y} ${y === 1 ? 'año' : 'años'} · ${esc(hzName(c.ui.hz))}`, 'val')}${nt.div}${valSel(c)}`;
   if (!Gv || Gv.value == null) return `${head}${valEmpty(c, Gv)}`;
   const zcell = (v) => (v == null ? '<span class="vr-c na">—</span>' : `<span class="vr-c z${zIdx(v)}">${fmt(v, 0)}</span>`);
   const bar = (v) => `<span class="vr-bar" aria-hidden="true"><i class="z${zIdx(v)}" style="width:${v == null ? 0 : Math.max(2, Math.round(v))}%"></i></span>`;

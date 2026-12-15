@@ -5,22 +5,39 @@
 const H = 3600e3;
 const bogota = (t) => new Date(t - 5 * H);   // hora de Bogotá (UTC−5, sin horario de verano)
 
-// Vigente: menos de 20 horas; el fin de semana y el lunes antes de las 7 a. m., hasta 66 horas (balance del sábado).
-export function aiFor(D, scope) {
+// Texto con IA de la región (Global, EE.UU., Zona euro, China, Emergentes sin China o Colombia), con su audio.
+// Vigencia: de un día hábil, el texto debe ser de hoy (desde las 5 a. m. de Bogotá); el fin de semana vale el del
+// sábado (o del viernes). Además se compara con el mercado en vivo: si el activo de referencia de la región se mueve
+// en sentido contrario al que describe el texto (más de 0,5 puntos de diferencia), el texto se da por desactualizado.
+// Devuelve { ai } vigente, { stale } desactualizado o null si no hay texto.
+export function aiFor(D, scope, q) {
   const M = D && D.mh;
-  const ai = M && (scope === 'colombia' ? M.colombia : scope === 'global' ? M.global : null);
+  const ai = M && M[scope];
   if (!ai || !ai.titular) return null;
-  const gen = Date.parse(M.generado), age = Date.now() - gen;
-  const b = bogota(Date.now()), wd = b.getUTCDay();
-  const max = wd === 0 || wd === 6 || (wd === 1 && b.getUTCHours() < 7) ? 66 * H : 20 * H;
-  if (!isFinite(age) || age > max) return null;
-  const au = M.audio && M.audio[scope === 'colombia' ? 'colombia' : 'global'];
-  return { ...ai, gen, audio: au && au.url ? au : null, rss: M.fuentes_rss || [] };
+  const gen = Date.parse(ai.generado || M.generado);
+  if (!isFinite(gen)) return null;
+  const now = Date.now(), b = bogota(now), g = bogota(gen), wd = b.getUTCDay();
+  const day = (x) => x.toISOString().slice(0, 10);
+  const au = M.audio && M.audio[scope];
+  const out = { ...ai, gen, audio: au && au.url ? au : null, rss: ai.fuentes_rss || M.fuentes_rss || [] };
+  let stale = ai.incoherente ? 'no coincide con el movimiento de hoy' : '';
+  if (wd >= 1 && wd <= 5) {
+    if (b.getUTCHours() >= 5 && day(g) < day(b)) stale = 'es de un día anterior';
+  } else if (now - gen > 72 * H) stale = 'tiene más de tres días';
+  if (!stale && ai.ref && ai.ref.chg != null && q) {
+    try {
+      const x = q(ai.ref.id), live = x && x.chg;
+      if (live != null && isFinite(live) && Math.sign(live) !== Math.sign(ai.ref.chg) && Math.abs(live - ai.ref.chg) > 0.5) stale = 'no coincide con el movimiento de hoy';
+    } catch (e) { /* sin cotización */ }
+  }
+  return stale ? { stale, ai: out } : { ai: out };
 }
 
 // Sobrepone la síntesis con IA a la lectura por reglas: conserva el tono Risk on/off, los impulsores y los titulares.
-export function withAI(L, ai) {
-  if (!ai) return L;
+export function withAI(L, res) {
+  if (!res) return L;
+  if (res.stale) return { ...L, aiStale: { why: res.stale, gen: res.ai.gen } };  // aiTime() lee .gen
+  const ai = res.ai;
   const paras = (ai.parrafos || []).filter(Boolean);
   return {
     ...L,
@@ -34,10 +51,19 @@ export function withAI(L, ai) {
 }
 
 // «¿Por qué se movió?» (Robinhood, Google Finance, Morningstar): dos líneas de la síntesis con IA para un activo.
-export function whyFor(D, id) {
-  const ai = aiFor(D, 'global');
-  const x = ai && (ai.porque || []).find((p) => p.id === id);
-  return x ? { texto: x.texto, ai } : null;
+// Busca la explicación en el texto vigente de cualquier región (primero Global) y la descarta si el activo hoy se
+// mueve en sentido contrario al que se explicó (el texto quedó viejo).
+const SC_ORDER = ['global', 'us', 'eu', 'cn', 'em', 'colombia'];
+export function whyFor(D, id, chg) {
+  for (const sc of SC_ORDER) {
+    const r = aiFor(D, sc);
+    if (!r || r.stale) continue;
+    const x = (r.ai.porque || []).find((p) => p.id === id);
+    if (!x) continue;
+    if (chg != null && isFinite(chg) && Math.abs(chg) > 0.15 && x.chg != null && Math.sign(x.chg) !== Math.sign(chg)) return null;
+    return { texto: x.texto, ai: r.ai };
+  }
+  return null;
 }
 export function aiTime(ai) {
   const b = bogota(ai.gen);

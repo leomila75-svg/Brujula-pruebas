@@ -25,7 +25,7 @@ export function gauge(score, label = '') {
 ${ARCS.map(([d, c]) => `<path d="${d}" class="arc ${c}"/>`).join('')}
 <path d="${TICK_MINOR}" class="tick"/><path d="${TICK_MAJOR}" class="tick major"/>
 <text x="34" y="166" class="g-end">Aversión</text><text x="266" y="166" class="g-end">Euforia</text>
-${has ? `<g transform="rotate(${rot} 150 146)"><path d="M150 50 L143 16 L157 16 Z" class="needle"/></g>` : ''}
+${has ? `<g class="ndl" style="--r:${rot}deg" transform="rotate(${rot} 150 146)"><path d="M150 50 L143 16 L157 16 Z" class="needle"/></g>` : ''}
 <text x="150" y="116" class="g-score">${has ? Math.round(score) : '—'}</text>
 <text x="150" y="137" class="g-sub">de 100</text>
 </svg>`;

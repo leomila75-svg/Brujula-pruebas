@@ -1,5 +1,5 @@
 // Orquestación de datos: caché local primero (arranque instantáneo), luego actualización por fuente.
-import { FRED_IDS, ETFS, TD_QUOTES, TTL, YF_QUOTES, YF_HIST, VAL_URL, RET_URL, CAL_URL, WIRP_URL, ALR_URL, MH_URL } from './config.js';
+import { FRED_IDS, ETFS, TD_QUOTES, TTL, YF_QUOTES, YF_HIST, VAL_URL, RET_URL, CAL_URL, WIRP_URL, ALR_URL, MH_URL, UT_URL } from './config.js';
 import { decodeRet } from './portafolio.js';
 import { cache, settings, meta } from './store.js';
 import * as api from './api.js';
@@ -74,7 +74,8 @@ const BIGS = {
   cal: { url: CAL_URL, dec: (j) => (j && j.eventos ? j : null), ttl: TTL.cal },
   wirp: { url: WIRP_URL, dec: (j) => (j && j.regiones ? j : null), ttl: TTL.cal },
   alr: { url: ALR_URL, dec: (j) => (j && j.estado ? j : null), ttl: TTL.alr },
-  mh: { url: MH_URL, dec: (j) => (j && (j.global || j.colombia) ? j : null), ttl: TTL.mh }
+  mh: { url: MH_URL, dec: (j) => (j && (j.global || j.colombia) ? j : null), ttl: TTL.mh },
+  ut: { url: UT_URL, dec: (j) => (j && j.regiones ? j : null), ttl: TTL.ut }
 };
 const bigLoaded = {};
 async function loadBig(k, force, onUpdate) {
@@ -98,7 +99,7 @@ async function loadBig(k, force, onUpdate) {
   bump(onUpdate);
 }
 export const loadRet = (force, onUpdate) => loadBig('ret', force, onUpdate);
-const loadPub = (force, onUpdate) => Promise.allSettled(['ret', 'cal', 'wirp', 'alr', 'mh'].map((k) => loadBig(k, force, onUpdate)));
+const loadPub = (force, onUpdate) => Promise.allSettled(['ret', 'cal', 'wirp', 'alr', 'mh', 'ut'].map((k) => loadBig(k, force, onUpdate)));
 
 export function hydrate() {
   reset();

@@ -1,12 +1,13 @@
 // Arranque, enrutamiento por hash, eventos y ciclo de actualización.
 import { settings, cache } from './store.js';
+import { viewUtilidades, utRegSheet } from './utilidades.js';
 import { D, hydrate, refresh, hasAnyKey, lastUpdate, busy } from './data.js';
 import { quote, retSeries, inst } from './model.js';
 import { lecturaGlobal, lecturaColombia, lecturaSpeech } from './lectura.js';
 import { withLive } from './vivo.js';
 import { speakText, stopSpeaking, voiceState, sentencesFor } from './voz.js';
 import { allInstruments, view as iview, seriesFor, normHz, SCOPES, HORIZONS, valYears, fmtVal, zoneFor } from './indices.js';
-import { viewHome, viewMarkets, viewRisk, viewNews, viewSettings, viewAsset, viewReport, pillarSheet, lecturaSheet, methodHTML, RANGE_DAYS, relTime, todayZ, welcomeSheet, bruSheet, viewValuation, CMP_REP } from './views.js';
+import { viewHome, viewMarkets, viewRisk, viewNews, viewSettings, viewAsset, viewReport, pillarSheet, lecturaSheet, methodHTML, RANGE_DAYS, relTime, todayZ, welcomeSheet, bruSheet, viewValuation, utHead, CMP_REP } from './views.js';
 import { riskTone } from './riskonoff.js';
 import { mountLine, disconnectCharts, gauge } from './charts.js';
 import { testKey } from './api.js';
@@ -59,8 +60,9 @@ function ctx() {
       if (L) return L;
       // Tono del día (Risk on / Risk off) con los movimientos de hoy medidos en desviaciones típicas.
       const ro = riskTone(this, scope === 'colombia' ? 'colombia' : 'global', todayZ);
-      // Síntesis escrita con IA (Global y Colombia), si está vigente y el usuario no eligió la lectura por reglas.
-      const ai = S.ia === 0 ? null : aiFor(DL, scope);
+      // Síntesis escrita con IA de la región, si está vigente (de hoy y coherente con el mercado en vivo) y el usuario
+      // no eligió la lectura automática; si quedó vieja, se muestra la automática con un aviso.
+      const ai = S.ia === 0 ? null : aiFor(DL, scope, (id) => this.q(id));
       if (scope === 'colombia') return (L = withAI({ ...lecturaColombia(DL, S, { I, V, hz, ro }), ro }, ai));
       // Regiones: impulsores globales; la frase de la Brújula es la de la región elegida.
       return (L = withAI({ ...lecturaGlobal(DL, S, { ...globalX(), hz, ro }, scope === 'global' ? null : { I, V, hz, scope }), ro }, ai));
@@ -102,7 +104,7 @@ function doRender() {
   const S = settings.get();
   document.documentElement.dataset.cvd = S.cvd ? '1' : '0';
   const r = ui.route;
-  const active = r.startsWith('activo-') ? 'mercados' : r === 'informe-pv' || r === 'taylor' ? 'mispv' : r;
+  const active = r.startsWith('activo-') ? 'mercados' : r === 'informe-pv' || r === 'taylor' ? 'mispv' : r === 'utilidades' ? 'valoracion' : r;
   document.querySelectorAll('.tabs a, .top-r a[data-tab]').forEach((a) => a.setAttribute('aria-current', a.dataset.tab === active ? 'page' : 'false'));
   // No re-renderizar Ajustes mientras se escribe en un campo.
   if (r === 'ajustes' && view.dataset.route === 'ajustes' && document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
@@ -115,6 +117,7 @@ function doRender() {
   if (r === 'mercados') html = viewMarkets(c);
   else if (r === 'riesgo') html = viewRisk(c);
   else if (r === 'valoracion') html = viewValuation(c);
+  else if (r === 'utilidades') html = viewUtilidades(c, utHead);
   else if (r === 'mispv') html = viewMisPV(c);
   else if (r === 'taylor') html = viewTaylor(c);
   else if (r === 'informe-pv') html = viewPvReport(c, CMP_REP);
@@ -132,6 +135,7 @@ function doRender() {
   if (r === 'inicio' && S.vozia !== 0) { try { const L = c.L; if (L.ai && L.ai.audio) prefetchAudio(L.ai.audio.url); } catch (e) { /* sin audio */ } }
   if (!sheet.hidden && sheetKind) refreshSheet(c);
   setStatus();
+  sweep();
 }
 function refreshSettingsStatus() {
   // Actualiza solo los textos de estado de las conexiones.
@@ -307,6 +311,7 @@ document.addEventListener('click', async (e) => {
     }
   }
   else if (act === 'range') { ui.assetRange = v; render(); }
+  else if (act === 'ut-reg') { const c = ctx(); openSheet(utRegSheet(c, v)); }
   else if (act === 'pillar') { const c = ctx(); openSheet(pillarSheet(c, v), v, c); }
   else if (act === 'lectura') { const c = ctx(); openSheet(lecturaSheet(c), 'lectura', c); }
   else if (act === 'method') openSheet(`<h2>Cómo se calculan los indicadores</h2>${methodHTML()}`);
@@ -396,6 +401,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'ia') { settings.set({ ia: +v }); stopAll(); render(); }
   else if (act === 'vozia') { settings.set({ vozia: +v }); stopAll(); render(); }
   else if (act === 'cvd') { settings.set({ cvd: v === '1' }); render(); }
+  else if (act === 'anim') { settings.set({ anim: +v }); motionClass(); render(); }
   else if (act === 'auto') { settings.set({ autoRefresh: v === '1' }); render(); }
   else if (act === 'clear-cache') { cache.clear(); hydrate(); refresh(true, update); render(); }
   else if (act === 'test-key') {
@@ -767,26 +773,76 @@ document.addEventListener('change', (e) => {
   } else if (el.id === 'pf-from' && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) { setPf({ from: el.value }); render(); }
 });
 
-// Animaciones sutiles: la aguja de la brújula del encabezado oscila al abrir la app (una vez por sesión) y gira hacia
-// un rumbo propio de cada módulo al cambiar de pestaña; la vista nueva entra con un fundido corto. Nada se anima si el
-// teléfono tiene activada la opción de reducir el movimiento.
-const RUMBO = { inicio: 0, mercados: 45, riesgo: 90, valoracion: 135, mispv: 180, taylor: 180, 'informe-pv': 180, portafolio: 225, noticias: 270, ajustes: 315, reporte: 0 };
-const quiet = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let lastRoute = null;
+// Animaciones (v5.1, más visibles a pedido de Leonardo):
+//  - Al abrir la app (una vez por sesión): una brújula grande en el centro oscila y se encoge hasta el encabezado.
+//  - Al cambiar de pestaña: la aguja del encabezado gira hacia el rumbo del módulo, la vista entra deslizándose y el
+//    ícono de la pestaña da un pequeño salto.
+//  - Al entrar a una vista: las agujas de los velocímetros barren desde cero y las cifras cuentan hasta su valor.
+// Se pueden apagar en Ajustes. Por defecto están encendidas aunque el teléfono tenga «Reducir movimiento».
+const RUMBO = { inicio: 0, mercados: 45, riesgo: 90, valoracion: 135, utilidades: 135, mispv: 180, taylor: 180, 'informe-pv': 180, portafolio: 225, noticias: 270, ajustes: 315, reporte: 0 };
+const quiet = () => settings.get().anim === 0;
+function motionClass() { document.documentElement.classList.toggle('no-anim', quiet()); }
+motionClass();
+let lastRoute = null, sweepPending = true;
 function animateRoute(r) {
   const deg = RUMBO[r] != null ? RUMBO[r] : r.startsWith('activo-') ? 45 : 0;
   document.documentElement.style.setProperty('--rumbo', `${deg}deg`);
-  if (lastRoute && lastRoute !== r && !quiet()) { view.classList.remove('vfade'); void view.offsetWidth; view.classList.add('vfade'); }
+  if (lastRoute !== r) sweepPending = true;
+  if (lastRoute && lastRoute !== r && !quiet()) {
+    view.classList.remove('vfade'); void view.offsetWidth; view.classList.add('vfade');
+    const tab = document.querySelector('.tabs a[aria-current="page"]');
+    if (tab) { tab.classList.remove('pop'); void tab.offsetWidth; tab.classList.add('pop'); }
+  }
   lastRoute = r;
+}
+// Barrido de agujas y conteo de cifras: una vez por vista, cuando ya hay datos (no en cada actualización por minuto).
+function countUp(el, to, ms = 900) {
+  const t0 = performance.now();
+  const step = (t) => {
+    if (!el.isConnected) return;
+    const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = String(Math.round(to * e));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function sweep() {
+  if (!sweepPending || quiet()) return;
+  const gs = [...view.querySelectorAll('.gauge')].filter((g) => g.querySelector('.ndl'));
+  const ns = [...view.querySelectorAll('.in-v')].filter((b) => /^\d+$/.test(b.textContent.trim()));
+  if (!gs.length && !ns.length) return;
+  sweepPending = false;
+  gs.forEach((g) => {
+    g.classList.add('sweep');
+    const sc = g.querySelector('.g-score'), v = parseInt(sc && sc.textContent, 10);
+    if (isFinite(v)) countUp(sc, v);
+  });
+  ns.forEach((b) => { countUp(b, parseInt(b.textContent, 10)); b.closest('.inst') && b.closest('.inst').classList.add('sweep'); });
 }
 (function boot() {
   let first = true;
   try { first = !sessionStorage.getItem('bm-boot'); sessionStorage.setItem('bm-boot', '1'); } catch (e) { /* sin almacenamiento de sesión */ }
-  if (first && !quiet()) { document.documentElement.classList.add('boot'); setTimeout(() => document.documentElement.classList.remove('boot'), 1500); }
+  if (!first || quiet()) return;
+  const root = document.documentElement, src = document.querySelector('.brand .cmp');
+  root.classList.add('boot');
+  const sp = document.createElement('div');
+  sp.className = 'splash'; sp.setAttribute('aria-hidden', 'true');
+  sp.innerHTML = `<div class="sp-c">${src ? src.outerHTML : ''}<p class="sp-t">Brújula <span>de Mercado</span></p></div>`;
+  document.body.appendChild(sp);
+  // Tras la oscilación, la brújula grande vuela hasta la del encabezado y el fondo se desvanece.
+  setTimeout(() => {
+    const big = sp.querySelector('svg'), dst = src && src.getBoundingClientRect();
+    if (big && dst && dst.width) {
+      const b = big.getBoundingClientRect();
+      big.style.transform = `translate(${dst.left + dst.width / 2 - (b.left + b.width / 2)}px, ${dst.top + dst.height / 2 - (b.top + b.height / 2)}px) scale(${dst.width / b.width})`;
+    }
+    sp.classList.add('out');
+  }, 1150);
+  setTimeout(() => { sp.remove(); root.classList.remove('boot'); }, 1900);
 })();
 function route() {
   const h = (location.hash || '#inicio').slice(1);
-  ui.route = /^(inicio|mispv|taylor|informe-pv|mercados|riesgo|valoracion|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
+  ui.route = /^(inicio|mispv|taylor|informe-pv|mercados|riesgo|valoracion|utilidades|portafolio|noticias|ajustes|reporte|activo-[a-z0-9]+)$/.test(h) ? h : 'inicio';
   if (!sheet.hidden) closeSheet();
   render();
   animateRoute(ui.route);
