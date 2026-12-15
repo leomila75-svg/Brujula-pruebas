@@ -2,7 +2,7 @@
 // Fuentes: fred (FRED, cierres diarios), fh (Finnhub, cotización en vivo de ETF de EE.UU.),
 // td (Twelve Data: cotización en vivo de divisas/cripto e historia diaria de ETF), trm (datos.gov.co).
 
-export const VERSION = '5.1.0-p13';
+export const VERSION = '5.1.0-p14';
 
 // Datos de Valoración (P/U adelantado, bonos 10A y monedas por región) que arma cada día un proceso automático
 // en GitHub (repositorio público leomila75-svg/brujula-datos). No usa claves ni créditos de Netlify.
@@ -17,6 +17,7 @@ export const ALR_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-
 // «El mercado hoy» escrito con IA y su audio con voz neuronal (Kokoro), unas cinco veces al día.
 export const MH_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/mercado_hoy.json';
 export const UT_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/utilidades.json';
+export const UTE_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/utilidades_empresas.json';
 // Clave pública VAPID para las notificaciones (la privada vive solo como secreto de GitHub).
 export const VAPID_PUBLIC = 'BDnOO9AqOrMvqvTlw6DPlPw3OgjzMKmul6lleDdeUK44VLKQYknuZEyD82bPhgVwVMbdKSW-BuJguyLXZ5t227Q';
 
@@ -145,7 +146,7 @@ export const TTL = {
   cal: 3 * 3600e3,
   alr: 20 * 60e3,
   mh: 15 * 60e3,
-  ut: 3 * 3600e3
+  ut: 3600e3
 };
 
 export const KEY_LINKS = {

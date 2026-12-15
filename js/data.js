@@ -1,5 +1,5 @@
 // Orquestación de datos: caché local primero (arranque instantáneo), luego actualización por fuente.
-import { FRED_IDS, ETFS, TD_QUOTES, TTL, YF_QUOTES, YF_HIST, VAL_URL, RET_URL, CAL_URL, WIRP_URL, ALR_URL, MH_URL, UT_URL } from './config.js';
+import { FRED_IDS, ETFS, TD_QUOTES, TTL, YF_QUOTES, YF_HIST, VAL_URL, RET_URL, CAL_URL, WIRP_URL, ALR_URL, MH_URL, UT_URL, UTE_URL } from './config.js';
 import { decodeRet } from './portafolio.js';
 import { cache, settings, meta } from './store.js';
 import * as api from './api.js';
@@ -75,11 +75,13 @@ const BIGS = {
   wirp: { url: WIRP_URL, dec: (j) => (j && j.regiones ? j : null), ttl: TTL.cal },
   alr: { url: ALR_URL, dec: (j) => (j && j.estado ? j : null), ttl: TTL.alr },
   mh: { url: MH_URL, dec: (j) => (j && (j.global || j.colombia) ? j : null), ttl: TTL.mh },
-  ut: { url: UT_URL, dec: (j) => (j && j.regiones ? j : null), ttl: TTL.ut }
+  ut: { url: UT_URL, dec: (j) => (j && j.regiones ? j : null), ttl: TTL.ut, v: 2 },
+  // Por sector y por acción (~150 KB): solo se descarga al entrar a Utilidades.
+  ute: { url: UTE_URL, dec: (j) => (j && j.regiones && j.empresas ? j : null), ttl: TTL.ut }
 };
 const bigLoaded = {};
 async function loadBig(k, force, onUpdate) {
-  const B = BIGS[k], key = `/${k}.json`;
+  const B = BIGS[k], key = `/${k}${B.v ? '-v' + B.v : ''}.json`;
   if (!bigLoaded[k]) {
     bigLoaded[k] = true;
     const j = await bigGet(key);
@@ -99,7 +101,9 @@ async function loadBig(k, force, onUpdate) {
   bump(onUpdate);
 }
 export const loadRet = (force, onUpdate) => loadBig('ret', force, onUpdate);
-const loadPub = (force, onUpdate) => Promise.allSettled(['ret', 'cal', 'wirp', 'alr', 'mh', 'ut'].map((k) => loadBig(k, force, onUpdate)));
+// Utilidades: los dos archivos (el de sectores y acciones solo cuando se pide).
+export const loadUt = (force, onUpdate) => Promise.allSettled(['ut', 'ute'].map((k) => loadBig(k, force, onUpdate)));
+const loadPub = (force, onUpdate) => Promise.allSettled(['ret', 'cal', 'wirp', 'alr', 'mh', 'ut', ...(bigLoaded.ute ? ['ute'] : [])].map((k) => loadBig(k, force, onUpdate)));
 
 export function hydrate() {
   reset();

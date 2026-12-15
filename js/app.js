@@ -1,7 +1,7 @@
 // Arranque, enrutamiento por hash, eventos y ciclo de actualización.
 import { settings, cache } from './store.js';
-import { viewUtilidades, utRegSheet } from './utilidades.js';
-import { D, hydrate, refresh, hasAnyKey, lastUpdate, busy } from './data.js';
+import { viewUtilidades, utSheet } from './utilidades.js';
+import { D, hydrate, refresh, hasAnyKey, lastUpdate, busy, loadUt } from './data.js';
 import { quote, retSeries, inst } from './model.js';
 import { lecturaGlobal, lecturaColombia, lecturaSpeech } from './lectura.js';
 import { withLive } from './vivo.js';
@@ -215,7 +215,7 @@ function mountCharts(c, root) {
 // ---------- Hoja inferior (detalle de pilares y metodología) ----------
 const sheet = $('#sheet');
 let sheetKind = null; // hoja abierta que se actualiza con los datos: 'lectura' o un instrumento
-function sheetHTML(c, kind) { return kind === 'lectura' ? lecturaSheet(c) : kind === 'bru' ? bruSheet(c) : pillarSheet(c, kind); }
+function sheetHTML(c, kind) { return String(kind).startsWith('ut:') ? utSheet(c, kind) : kind === 'lectura' ? lecturaSheet(c) : kind === 'bru' ? bruSheet(c) : pillarSheet(c, kind); }
 function openSheet(html, kind = null, c = null) {
   sheetKind = kind;
   const body = $('#sheet-body');
@@ -311,7 +311,14 @@ document.addEventListener('click', async (e) => {
     }
   }
   else if (act === 'range') { ui.assetRange = v; render(); }
-  else if (act === 'ut-reg') { const c = ctx(); openSheet(utRegSheet(c, v)); }
+  else if (act === 'ut-reg' || act === 'ut-sec' || act === 'ut-co') {
+    // Región → sector → acción: la misma hoja cambia de contenido (y vuelve arriba).
+    const kind = `ut:${act.slice(3)}:${v}`, c = ctx();
+    loadUt(false, update);
+    openSheet(utSheet(c, kind), kind, c);
+    sheet.querySelector('.sheet-panel').scrollTop = 0;
+  }
+  else if (act === 'ut-refresh') { loadUt(true, update); render(); }
   else if (act === 'pillar') { const c = ctx(); openSheet(pillarSheet(c, v), v, c); }
   else if (act === 'lectura') { const c = ctx(); openSheet(lecturaSheet(c), 'lectura', c); }
   else if (act === 'method') openSheet(`<h2>Cómo se calculan los indicadores</h2>${methodHTML()}`);
@@ -847,6 +854,7 @@ function route() {
   render();
   animateRoute(ui.route);
   window.scrollTo(0, 0);
+  if (ui.route === 'utilidades') loadUt(false, update);   // sectores y acciones: solo al entrar
   if (ui.route === 'portafolio' && pfState(settings.get()).tab === 'efic') fitEfic();
 }
 window.addEventListener('hashchange', route);
