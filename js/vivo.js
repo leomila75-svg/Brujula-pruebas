@@ -43,6 +43,7 @@ export function withLive(D) {
   };
   us('SP500', '^GSPC', 'ES=F', 'S&P 500');
   us('NASDAQ100', '^NDX', 'NQ=F', 'Nasdaq 100');
+  us('DJIA', '^DJI', 'YM=F', 'Dow Jones');
   if (fresh(Y['^N225'])) add(L.fred, 'NIKKEI225', Y['^N225'].price, Y['^N225'].t, 'Nikkei');
 
   // ETF de EE.UU.: precio de hoy (sesión o preapertura).

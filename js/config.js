@@ -2,7 +2,7 @@
 // Fuentes: fred (FRED, cierres diarios), fh (Finnhub, cotización en vivo de ETF de EE.UU.),
 // td (Twelve Data: cotización en vivo de divisas/cripto e historia diaria de ETF), trm (datos.gov.co).
 
-export const VERSION = '5.1.0-p15';
+export const VERSION = '5.2.0-p16';
 
 // Datos de Valoración (P/U adelantado, bonos 10A y monedas por región) que arma cada día un proceso automático
 // en GitHub (repositorio público leomila75-svg/brujula-datos). No usa claves ni créditos de Netlify.
@@ -23,7 +23,7 @@ export const VAPID_PUBLIC = 'BDnOO9AqOrMvqvTlw6DPlPw3OgjzMKmul6lleDdeUK44VLKQYkn
 
 // Series de FRED que se descargan (≈ 3 años + margen).
 export const FRED_IDS = [
-  'SP500', 'NASDAQ100', 'NIKKEI225',            // tendencia
+  'SP500', 'NASDAQ100', 'NIKKEI225', 'DJIA',    // tendencia (v5.2: Dow Jones)
   'VIXCLS', 'BAMLH0A0HYM2', 'BAMLEMHBHYCRPIOAS', 'STLFSI4', // riesgo
   'BAA10Y', 'VXEEMCLS', 'T10YIE',               // v2: crédito Baa (historia larga), volatilidad emergentes, inflación esperada
   'BAMLHE00EHYIOAS', 'BAMLEMRACRPIASIAOAS',     // crédito: high yield en euros y corporativo Asia emergente (Brújula por región)
@@ -39,7 +39,7 @@ export const FRED_IDS = [
 export const ETFS = ['EZU', 'EWJ', 'MCHI', 'EEM', 'EMXC', 'ILF', 'COLO', 'GLD', 'CPER'];
 // Yahoo Finance (sin clave): índices, futuros y preapertura de ETF, para que la app sirva desde las 6 a. m.
 // Los índices de EE.UU. usan el índice durante la sesión (9:30–16:00 Nueva York) y el futuro E-mini fuera de ella.
-export const YF_QUOTES = ['ES=F', 'NQ=F', '^GSPC', '^NDX', '^STOXX50E', '^N225', 'EEM', 'EMXC', 'MCHI', 'ILF', 'COLO',
+export const YF_QUOTES = ['ES=F', 'NQ=F', 'YM=F', '^GSPC', '^NDX', '^DJI', '^STOXX50E', '^N225', 'EEM', 'EMXC', 'MCHI', 'ILF', 'COLO',
   '^VIX', '^TNX', 'DX-Y.NYB', 'BZ=F', 'CL=F', 'GC=F', 'HG=F', '^HSI', 'CNY=X'];  // VIX, UST 10A, DXY y crudo en vivo para la Brújula del día
 // Historia diaria desde Yahoo para índices sin serie en FRED.
 export const YF_HIST = ['^STOXX50E', '^HSI'];
@@ -53,6 +53,7 @@ export const INSTRUMENTS = [
   // Acciones: índices (con futuro fuera de horario en EE.UU.) y ETF de EE.UU. (con preapertura)
   { id: 'spy', short: 'S&P 500', name: 'S&P 500', sub: 'Índice · EE.UU.', cls: 'acc', unit: 'idx', dec: 2, yf: { cash: '^GSPC', fut: 'ES=F', futName: 'E-mini S&P 500' }, hist: { fred: 'SP500' } },
   { id: 'qqq', short: 'Nasdaq 100', name: 'Nasdaq 100', sub: 'Índice · EE.UU.', cls: 'acc', unit: 'idx', dec: 2, yf: { cash: '^NDX', fut: 'NQ=F', futName: 'E-mini Nasdaq 100' }, hist: { fred: 'NASDAQ100' } },
+  { id: 'dji', short: 'Dow Jones', name: 'Dow Jones', sub: 'Índice · EE.UU.', cls: 'acc', unit: 'idx', dec: 2, yf: { cash: '^DJI', fut: 'YM=F', futName: 'E-mini Dow' }, hist: { fred: 'DJIA' } },
   { id: 'ezu', short: 'Euro Stoxx 50', name: 'Euro Stoxx 50', sub: 'Índice · Europa', cls: 'acc', unit: 'idx', dec: 2, yf: { cash: '^STOXX50E' }, hist: { yf: '^STOXX50E' } },
   { id: 'ewj', short: 'Nikkei', name: 'Nikkei 225', sub: 'Índice · Japón', cls: 'acc', unit: 'idx', dec: 2, yf: { cash: '^N225' }, hist: { fred: 'NIKKEI225' } },
   { id: 'mchi', name: 'China', sub: 'MCHI · MSCI China', cls: 'acc', unit: 'usd', live: { fh: 'MCHI' }, yf: { etf: 'MCHI' }, hist: { td: 'MCHI' } },
@@ -60,6 +61,8 @@ export const INSTRUMENTS = [
   { id: 'emxc', short: 'EM sin China', name: 'Emergentes sin China', sub: 'EMXC · MSCI EM ex China', cls: 'acc', unit: 'usd', live: { fh: 'EMXC' }, yf: { etf: 'EMXC' }, hist: { td: 'EMXC' } },
   { id: 'ilf', name: 'Latinoamérica', sub: 'ILF · S&P Latin Am. 40', cls: 'acc', unit: 'usd', live: { fh: 'ILF' }, yf: { etf: 'ILF' }, hist: { td: 'ILF' } },
   { id: 'colo', short: 'COLO', name: 'Colombia', sub: 'COLO · MSCI Colombia', cls: 'acc', unit: 'usd', live: { fh: 'COLO' }, yf: { etf: 'COLO' }, hist: { td: 'COLO' } },
+  // v5.2: VIX, la única referencia de volatilidad de la app (opciones del S&P 500 a 1 mes).
+  { id: 'vix', short: 'VIX', name: 'VIX', sub: 'Volatilidad implícita del S&P 500 a 1 mes', cls: 'rf', unit: 'idx', dec: 2, goodDown: true, yf: { cash: '^VIX' }, hist: { fred: 'VIXCLS' } },
   // Renta fija y crédito (FRED)
   { id: 'dgs2', name: 'UST 2 años', sub: 'Tesoro EE.UU.', cls: 'rf', unit: 'rate', goodDown: true, hist: { fred: 'DGS2' } },
   { id: 'dgs10', short: 'UST 10A', name: 'UST 10 años', sub: 'Tesoro EE.UU.', cls: 'rf', unit: 'rate', goodDown: true, hist: { fred: 'DGS10' } },

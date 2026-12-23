@@ -122,6 +122,45 @@ export function rankedNews(D, S, limit = 30) {
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
+// ---------- Mercados «de arriba hacia abajo» (pedido de Leonardo, 23-dic-2026) ----------
+// Primero acciones, luego renta fija y luego monedas. En Global: S&P 500 y Nasdaq 100 (el Dow solo si se separa),
+// Tesoro a 10 años, dólar amplio, euro y otra moneda solo si se movió fuerte; al final Colombia: TES, dólar y acciones.
+// Cada región aplica la misma lógica con sus propios mercados.
+function topDown(D, S, scope) {
+  const q = (id) => { try { const x = quote(D, S, id); return x && ok(x.value) ? x : null; } catch (e) { return null; } };
+  const pctTxt = (x, name) => (x && ok(x.chg) ? `${name} ${fmtSigned(x.chg, 2)} %` : null);
+  const rateTxt = (x, name) => (x ? `${name} ${fmt(x.value, 2)} %${ok(x.chg) ? ` (${fmtSigned(x.chg * 100, 0)} pb)` : ''}` : null);
+  const lvlTxt = (x, name, dec) => (x ? `${name} ${fmt(x.value, dec)}${ok(x.chg) ? ` (${fmtSigned(x.chg, 2)} %)` : ''}` : null);
+  const join = (xs) => { const v = xs.filter(Boolean); return v.length > 1 ? v.slice(0, -1).join(', ') + ' y ' + v[v.length - 1] : v[0] || ''; };
+  const parts = [];
+  const spy = q('spy'), qqq = q('qqq'), dji = q('dji');
+  const dow = dji && spy && ok(dji.chg) && ok(spy.chg) && (abs(dji.chg - spy.chg) >= 0.5 || Math.sign(dji.chg) !== Math.sign(spy.chg) && abs(dji.chg) >= 0.3) ? pctTxt(dji, 'Dow Jones') : null;
+  const fxOthers = () => [['usdjpy', 'USD/JPY'], ['usdmxn', 'USD/MXN'], ['usdbrl', 'USD/BRL']].map(([id, n]) => { const x = q(id); return x && ok(x.chg) && abs(x.chg) >= 0.7 ? pctTxt(x, n) : null; }).filter(Boolean)[0];
+  if (scope === 'global' || scope === 'us') {
+    const a = join([pctTxt(spy, 'S&P 500'), pctTxt(qqq, 'Nasdaq 100'), dow]);
+    if (a) parts.push(`acciones: ${a}`);
+    const r = rateTxt(q('dgs10'), 'Tesoro a 10 años');
+    if (r) parts.push(`renta fija: ${r}`);
+    const m = join([pctTxt(q('broad'), 'dólar amplio'), lvlTxt(q('eurusd'), 'euro', 4), fxOthers()]);
+    if (m) parts.push(`monedas: ${m}`);
+  } else if (scope === 'eu') {
+    const a = pctTxt(q('ezu'), 'Euro Stoxx 50'); if (a) parts.push(`acciones: ${a}`);
+    const m = lvlTxt(q('eurusd'), 'euro', 4); if (m) parts.push(`moneda: ${m}`);
+  } else if (scope === 'cn') {
+    const a = pctTxt(q('mchi'), 'MCHI'); if (a) parts.push(`acciones: ${a}`);
+  } else if (scope === 'em') {
+    const a = join([pctTxt(q('emxc'), 'EMXC'), pctTxt(q('ilf'), 'Latinoamérica (ILF)')]); if (a) parts.push(`acciones: ${a}`);
+    const r = q('emhy'); if (r) parts.push(`crédito: spread HY emergente ${fmt(r.value * 100, 0)} pb${ok(r.chg) ? ` (${fmtSigned(r.chg * 100, 0)} pb)` : ''}`);
+    const m = join([pctTxt(q('usdmxn'), 'USD/MXN'), pctTxt(q('usdbrl'), 'USD/BRL')]); if (m) parts.push(`monedas: ${m}`);
+  }
+  if (scope === 'global' || scope === 'colombia') {
+    const co = join([rateTxt(q('tes10'), 'TES 10 años'), lvlTxt(q('usdcop'), 'dólar', 0), pctTxt(q('colo'), 'acciones (COLO)')]);
+    if (co) parts.push(scope === 'global' ? `Colombia: ${co}` : co);
+  }
+  if (!parts.length) return '';
+  return scope === 'colombia' ? `Hoy en Colombia, de la deuda a las acciones: ${parts[0]}.` : `De arriba hacia abajo: ${parts.join('; ')}.`;
+}
+
 // =====================================================================
 // GLOBAL
 // =====================================================================
@@ -349,20 +388,21 @@ export function lecturaGlobal(D, S, X, RX = null) {
   const insLine = instSentence(IX, who, false, valYears(S));
   if (insLine) mid.push(insLine);
   body.push(...mid);
-  const insIdx = insLine ? body.length - 1 : -1;
+  let insIdx = insLine ? body.length - 1 : -1;
   // Resumen corto para la tarjeta: la causa con su mecanismo, la lectura entre activos y la Brújula (una frase de cada uno).
   const short = [lead ? `El hilo conductor del día: ${shortPara(lead.catalyst.para)}. ${lead.catalyst.mech || ''}`.trim() : null, firstSentence(fondo), firstSentence(insLine)].filter(Boolean);
-  if (ok(vix) || ok(lHY)) {
-    // Niveles: los de hoy si hay dato en vivo; el crédito siempre con el último cierre.
+  // v5.2: los mercados en orden «de arriba hacia abajo» (acciones, renta fija, monedas; Colombia al final).
+  const td = topDown(D, S, RX ? RX.scope : 'global');
+  if (td) {
+    if (spy.src === 'fut' && body.length && /^Antes de la apertura/.test(body[0])) body[0] = td.replace('De arriba hacia abajo:', 'Antes de la apertura de Nueva York, de arriba hacia abajo:');
+    else { body.unshift(td); if (insIdx >= 0) insIdx++; }
+  }
+  if (ok(lBrent) || ok(lHY)) {
     const isLive = (s) => !!(s && s.liveAt);
-    const l10now = U.valAt(s10);
     const p = [];
-    if (ok(vix)) p.push(`VIX en ${fmt(vix, 1)}${isLive(sVIX) ? '' : ` (cierre ${sub(sVIX)})`}`);
-    if (ok(l10now)) p.push(`UST 10 años en ${fmt(l10now, 2)}%${isLive(s10) ? '' : ` (cierre ${sub(s10)})`}`);
     if (ok(lBrent)) p.push(`Brent en US$${fmt(lBrent, 2)}${isLive(sBrent) ? '' : ` (cierre ${sub(sBrent)})`}`);
     if (ok(lHY)) p.push(`spread high yield en ${fmt(lHY, 0)} pb (cierre ${sub(sHY)})`);
-    const list = p.length > 1 ? p.slice(0, -1).join('; ') + ' y ' + p[p.length - 1] : p[0];
-    body.push(`${isLive(sVIX) || isLive(s10) ? 'Ahora' : 'Niveles'}: ${list}.`);
+    body.push(`Además: ${p.join(' y ')}.`);
   }
   const foco = focoSentence(X && X.V.riesgo);
   if (foco) body.push(foco);
@@ -559,12 +599,14 @@ export function lecturaColombia(D, S, X) {
 
   // --- Resumen ---
   const body = [];
+  const tdc = topDown(D, S, 'colombia');
+  if (tdc) body.push(tdc);
   if (lead) body.push(`En lo local, el foco está en ${lead.catalyst.para}. ${lead.catalyst.mech || ''}`.trim());
   const hzLine = instSentence(X, 'de Colombia', false, valYears(S));
   const hzIdx = body.length;
   if (hzLine) body.push(hzLine);
   const short = [lead ? `En lo local, el foco está en ${shortPara(lead.catalyst.para)}. ${lead.catalyst.mech || ''}`.trim() : null, firstSentence(hzLine)].filter(Boolean);
-  if (ok(cop && cop.value)) body.push(`El USD/COP está en ${fmt(cop.value, 2)}${ok(lTrm) && cop.live ? ` y la TRM vigente en ${fmt(lTrm, 2)}` : ''}.`);
+  if (ok(lTrm) && cop && cop.live) body.push(`La TRM vigente está en ${fmt(lTrm, 2)}.`);
   const coFoco = focoSentence(X && X.V.riesgo);
   if (coFoco) body.push(coFoco);
   const bodyText = body.join(' ') + (top.length ? themeSentence(top, 'locales') : (D.coNews && D.coNews.length ? '' : ' Sin titulares locales disponibles por ahora.'));
@@ -613,9 +655,9 @@ function storyHeadline(tone, lead, fallback) {
 const cap1 = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 
 // ---------- Frases de los instrumentos ----------
-const PER = { dia: 'hoy', semana: 'en promedio en la semana', mes: 'en promedio en el mes', ytd: 'en promedio en el año', desde: 'en promedio en el período' };
-const CMP = { dia: 'frente a ayer', semana: 'frente a la semana anterior', mes: 'frente al mes anterior', ytd: 'frente al período anterior de igual duración', desde: 'frente al período anterior de igual duración' };
-const THAN = { dia: 'que ayer', semana: 'que la semana anterior', mes: 'que el mes anterior', ytd: 'que en el período anterior de igual duración', desde: 'que en el período anterior de igual duración' };
+const PER = { dia: 'hoy', semana: 'hoy', mes: 'hoy', ytd: 'hoy', desde: 'hoy' };
+const CMP = { dia: 'frente a ayer', semana: 'frente a hace una semana', mes: 'frente a hace un mes', ytd: 'frente al cierre del año pasado', desde: 'frente a la fecha elegida' };
+const THAN = { dia: 'que ayer', semana: 'que hace una semana', mes: 'que hace un mes', ytd: 'que al cierre del año pasado', desde: 'que en la fecha elegida' };
 const APZ = { 'Aversión extrema': 'aversión extrema', 'Aversión al riesgo': 'aversión al riesgo', Neutral: 'zona neutral', 'Apetito por riesgo': 'apetito por riesgo', Euforia: 'euforia' };
 function insight(A, T, Va) {
   const a = A && A.value, t = T && T.value, v = Va && Va.value;
@@ -629,7 +671,7 @@ function insight(A, T, Va) {
   return '';
 }
 // Horizonte de cada indicador en palabras (el mismo que muestran las tarjetas).
-export const HZ_TXT = { dia: 'hoy', semana: 'promedio de la semana', mes: 'promedio del mes', ytd: 'promedio del año', desde: 'promedio desde la fecha elegida' };
+export const HZ_TXT = { dia: 'hoy', semana: 'hoy', mes: 'hoy', ytd: 'hoy', desde: 'hoy' };
 function instSentence(X, who, spoken = false, years = 5) {
   const A = X && X.V && X.V.apetito;
   if (!A || !ok(A.value)) return '';

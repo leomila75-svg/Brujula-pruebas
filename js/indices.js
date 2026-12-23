@@ -2,9 +2,10 @@
 // - Cada componente se mide cada día como PERCENTIL de sus últimos 5 años (o de la historia disponible,
 //   como los spreads ICE de FRED, que solo traen 3 años). En Valoración la ventana se elige: 1, 3, 5 o 10 años.
 // - El valor de un instrumento en un día es el promedio de sus componentes, orientados en el mismo sentido.
-// - Horizontes: Día = valor de hoy; Semana (5 sesiones), Mes (21), YTD (desde el 1 de enero) y Desde (desde una
-//   fecha) = PROMEDIO de los valores diarios del período.
-// - Cambio = valor del horizonte frente al promedio del período anterior de igual duración (Día: frente a ayer).
+// - v5.2 (23-dic-2026, decisión de Leonardo): todos los instrumentos muestran SIEMPRE su nivel de hoy. El horizonte
+//   elige contra cuándo se compara y cuánta trayectoria se ve: Día = frente a la sesión anterior; Semana = frente a
+//   hace 5 sesiones; Mes = frente a hace 21; YTD = frente al cierre del año pasado; Desde = frente a la fecha elegida.
+//   Además se guardan el promedio, el mínimo y el máximo del período (rango de la trayectoria).
 //
 // Instrumentos: Brújula (apetito por riesgo), Tendencia, Valoración y Mapa de riesgos (focos de riesgo).
 import * as U from './util.js';
@@ -79,7 +80,26 @@ function maSeries(s, n) {
 function derived(s, tf) {
   if (!s || s.length < 30) return null;
   if (tf === 'level') return s;
-  return remember(`${tf}|${sig(s)}`, () => (tf === 'dev' ? devSeries(s) : tf === 'rvol' ? volSeries(s) : tf === 'ma50' ? maSeries(s, 50) : tf === 'ma200' ? maSeries(s, 200) : s));
+  return remember(`${tf}|${sig(s)}`, () => (tf === 'dev' ? devSeries(s) : tf === 'rvol' ? volSeries(s) : tf === 'ma50' ? maSeries(s, 50)
+    : tf === 'ma200' ? maSeries(s, 200) : tf === 'mom125' ? maSeries(s, 125) : s));
+}
+// Demanda de refugio (como en el Fear & Greed de CNN): retorno de 20 sesiones del S&P 500 menos el retorno total
+// aproximado del Tesoro a 10 años en el mismo lapso (duración ≈ 8,5 más el cupón devengado), en puntos porcentuales.
+// Alto = el mercado prefiere acciones (apetito); bajo = busca la seguridad de los bonos (aversión).
+function refugioSeries(spx, y10, n = 20, dur = 8.5) {
+  if (!spx || !y10 || spx.length < 300 || y10.length < 300) return null;
+  return remember(`ref|${sig(spx)}|${sig(y10)}`, () => {
+    const out = [];
+    for (let i = n; i < spx.length; i++) {
+      const d = spx[i][0], d0 = spx[i - n][0];
+      if (!(spx[i][1] > 0) || !(spx[i - n][1] > 0)) continue;
+      const a = at(y10, d), b = at(y10, d0);
+      if (!a || !b) continue;
+      const rb = (-dur * (a[1] - b[1])) / 100 + (b[1] / 100) * ((parse(d) - parse(d0)) / 864e5 / 365);
+      out.push([d, (spx[i][1] / spx[i - n][1] - 1 - rb) * 100]);
+    }
+    return out;
+  });
 }
 
 // ---------- Percentil móvil (5 años por defecto; árbol de Fenwick sobre rangos) ----------
@@ -137,17 +157,18 @@ function rangeWk(from, end) {
   while (x >= from) { out.unshift(x); x = prevWk(x); if (out.length > 3000) break; }
   return out;
 }
+// Ventana del horizonte: de la fecha de comparación (base) a hoy. Día: sesión anterior; Semana: hace 5 sesiones;
+// Mes: hace 21; YTD: último día hábil del año pasado; Desde: la fecha elegida (o el día hábil anterior).
 function windows(h, d0, S) {
-  const n = h === 'dia' ? 1 : h === 'semana' ? 5 : h === 'mes' ? 21 : null;
+  const n = h === 'dia' ? 2 : h === 'semana' ? 6 : h === 'mes' ? 22 : null;
   let cur;
   if (n) cur = backWk(d0, n);
   else {
-    const from = h === 'ytd' ? `${d0.slice(0, 4)}-01-01` : (S.hzFrom || defaultFrom());
-    cur = rangeWk(from, d0);
-    if (!cur.length) cur = [lastWk(d0)];
+    const from = h === 'ytd' ? prevWk(`${d0.slice(0, 4)}-01-01`) : lastWk(S.hzFrom || defaultFrom());
+    cur = rangeWk(from < d0 ? from : prevWk(d0), d0);
+    if (cur.length < 2) cur = backWk(d0, 2);
   }
-  const prev = backWk(prevWk(cur[0]), cur.length);
-  return { cur, prev, from: cur[0], to: cur[cur.length - 1] };
+  return { cur, base: cur[0], from: cur[0], to: cur[cur.length - 1] };
 }
 
 // ---------- Valoración: componentes desde el proceso diario de datos ----------
@@ -175,8 +196,11 @@ function compDefs(D, S, scope, kind, only = 'all') {
   if (kind === 'apetito') {
     // Percentil alto = más aversión; la Brújula es 100 − promedio.
     const vix = C('vix', 'Volatilidad implícita (VIX)', f.VIXCLS, 'level');
+    // v5.2: dos componentes del mercado accionario (Global y EE.UU.). Alto = apetito, por eso se invierten.
+    const eqComps = [C('mom', 'Impulso del S&P 500 (frente a su media de 125 días)', f.SP500, 'mom125', true, { sn: 'Impulso S&P 500' }),
+      C('refugio', 'Acciones frente a bonos (20 días)', refugioSeries(f.SP500, f.DGS10), 'level', true, { sn: 'Acciones vs. bonos' })];
     switch (scope) {
-      case 'us': return [vix, C('baa', 'Crédito corporativo (Baa)', f.BAA10Y, 'level'), C('hy', 'Crédito high yield', f.BAMLH0A0HYM2, 'level', false, { short: true })];
+      case 'us': return [vix, C('baa', 'Crédito corporativo (Baa)', f.BAA10Y, 'level'), C('hy', 'Crédito high yield', f.BAMLH0A0HYM2, 'level', false, { short: true }), ...eqComps];
       case 'eu': return [C('ezuvol', 'Volatilidad Europa (EZU, 21 días)', td.EZU, 'rvol'), C('euhy', 'High yield en euros', f.BAMLHE00EHYIOAS, 'level', false, { short: true }),
         C('eur', 'Euro débil frente al dólar', f.DEXUSEU, 'dev', true), { ...vix, name: 'VIX (contagio global)' }];
       case 'cn': return [C('mchivol', 'Volatilidad China (MCHI, 21 días)', td.MCHI, 'rvol'), C('asia', 'Crédito corporativo Asia', f.BAMLEMRACRPIASIAOAS, 'level', false, { short: true }),
@@ -187,7 +211,7 @@ function compDefs(D, S, scope, kind, only = 'all') {
       case 'colombia': return [C('copvol', 'Volatilidad del peso (21 días)', trm, 'rvol'), C('copdev', 'Peso débil (frente a su promedio de 1 año)', trm, 'dev'),
         C('emhy', 'Crédito emergente (HY)', f.BAMLEMHBHYCRPIOAS, 'level', false, { short: true }), C('colovol', 'Volatilidad acciones (COLO, 21 días)', td.COLO, 'rvol')];
       default: return [vix, C('baa', 'Crédito corporativo (Baa)', f.BAA10Y, 'level'), C('emhy', 'Crédito emergente (HY)', f.BAMLEMHBHYCRPIOAS, 'level', false, { short: true }),
-        C('usd', 'Dólar como refugio', f.DTWEXBGS, 'dev')];
+        C('usd', 'Dólar como refugio', f.DTWEXBGS, 'dev'), ...eqComps];
     }
   }
   if (kind === 'tendencia') {
@@ -319,24 +343,24 @@ function instrument(D, S, scope, kind, only = 'all') {
   const byH = {};
   for (const [h] of HORIZONS) {
     const w = windows(h, d0, S);
-    const cur = meanOf(w.cur.map((d) => daily(d).v)), prev = meanOf(w.prev.map((d) => daily(d).v));
+    // Nivel de hoy y nivel en la fecha de comparación; además promedio, mínimo y máximo del período.
+    const path = w.cur.map((d) => daily(d).v).filter(ok);
+    const cur = daily(w.to).v, prev = daily(w.base).v;
+    const avg = meanOf(path), lo = path.length ? Math.min(...path) : null, hi = path.length ? Math.max(...path) : null;
     // Componentes promediados en la ventana (orientados como el instrumento).
     const cvals = grouped ? groups.map((g) => {
       // Global: una fila por región (su puntaje y sus tres partes de hoy).
-      const ps = w.cur.map((d) => daily(d).gv[g]), pp = w.prev.map((d) => daily(d).gv[g]);
-      const dt = daily(w.to), wt = comps.find((c) => c.grp === g).w || 0;
+      const dt = daily(w.to), db = daily(w.base), wt = comps.find((c) => c.grp === g).w || 0;
       const parts = comps.map((c, i) => (c.grp === g ? { sn: c.sn, p: dt.vals[i] && dt.vals[i].p, pct: dt.vals[i] && dt.vals[i].pct, raw: dt.vals[i] && dt.vals[i].raw,
         building: !!(dt.vals[i] && dt.vals[i].building), unit: c.unit, vname: c.vname } : null)).filter(Boolean);
       return { key: 'g_' + g, name: `${VAL_REG_NAMES[g]} · peso ${wt >= 0.01 ? fmt(wt * 100, 1) : fmt(wt * 100, 2)}%`, sn: VAL_REG_NAMES[g], tf: 'grp', grp: g, w: wt,
-        v: meanOf(ps), prev: meanOf(pp), now: { p: dt.gv[g], parts } };
+        v: dt.gv[g], prev: db.gv[g], now: { p: dt.gv[g], parts } };
     }) : comps.map((c, i) => {
-      const ps = w.cur.map((d) => { const x = daily(d).vals[i]; return x && x.p; });
-      const pp = w.prev.map((d) => { const x = daily(d).vals[i]; return x && x.p; });
-      const now = daily(w.to).vals[i];
-      return { key: c.key, name: c.name, sn: c.sn || c.name, tf: c.tf, short: c.short, v: meanOf(ps), prev: meanOf(pp), now, inv: c.inv, w: BW ? BW[i] : null,
+      const now = daily(w.to).vals[i], base = daily(w.base).vals[i];
+      return { key: c.key, name: c.name, sn: c.sn || c.name, tf: c.tf, short: c.short, v: now && now.p, prev: base && base.p, now, inv: c.inv, w: BW ? BW[i] : null,
         years: c.years, unit: c.unit, vname: c.vname, src: c.src, building: c.building, obs: c.obs, nObs: c.nObs, reg: c.reg, part: c.part };
     });
-    byH[h] = { value: cur, prev, delta: cur != null && prev != null ? cur - prev : null, from: w.from, to: w.to, n: w.cur.length, comps: cvals, w };
+    byH[h] = { value: cur, prev, delta: ok(cur) && ok(prev) ? cur - prev : null, avg, lo, hi, from: w.from, to: w.to, n: w.cur.length, comps: cvals, w };
   }
   const vy = valYears(S);
   const note = kind === 'valoracion' ? `${only !== 'all' ? cap1(PART_TXT[only]) + ' · ' : ''}Percentil de ${vy} ${vy === 1 ? 'año' : 'años'}${only === 'all' || only === 'fx' ? ` · moneda ${valFx(S)}` : ''}${scope === 'global' ? ' · regiones ponderadas por capitalización bursátil (MSCI)' : ''}.`
@@ -348,7 +372,7 @@ function instrument(D, S, scope, kind, only = 'all') {
 export function seriesFor(I, h, S) {
   if (!I) return [];
   const H = I.byH[h];
-  const dates = h === 'dia' || h === 'semana' ? backWk(I.date, 21) : h === 'mes' ? backWk(I.date, 63) : H.w.cur;
+  const dates = h === 'dia' ? backWk(I.date, 21) : h === 'semana' ? backWk(I.date, 42) : h === 'mes' ? backWk(I.date, 63) : H.w.cur;
   const step = Math.max(1, Math.floor(dates.length / 160));
   const out = [];
   for (let i = 0; i < dates.length; i += step) { const v = I.daily(dates[i]).v; if (ok(v)) out.push([dates[i], v]); }
@@ -378,6 +402,7 @@ export function view(I, h) {
   return {
     kind, name: I.name, scope: I.scope, scopeName: I.scopeName, horizon: h, date: I.date, live: I.live, note: I.note,
     value: H.value, zone: zoneFor(kind === 'riesgo' ? 'riesgo' : kind, H.value), delta: H.delta, prev: H.prev, from: H.from, to: H.to, n: H.n,
+    avg: H.avg, lo: H.lo, hi: H.hi,
     comps: H.comps.map((c) => {
       const flip = kind === 'apetito';
       const sc = (x) => (x == null ? null : flip ? 100 - x : x);
@@ -405,11 +430,12 @@ export function focoState(c) {
 
 // Texto del período para notas y deltas.
 export function perText(h, V) {
-  if (h === 'dia') return { now: 'hoy', cmp: 'frente a la sesión anterior' };
-  if (h === 'semana') return { now: 'promedio de las últimas 5 sesiones', cmp: 'frente a las 5 anteriores' };
-  if (h === 'mes') return { now: 'promedio de las últimas 21 sesiones', cmp: 'frente a las 21 anteriores' };
-  if (h === 'ytd') return { now: 'promedio del año', cmp: 'frente al mismo número de sesiones anteriores' };
-  return { now: `promedio desde el ${fmtDate(V.from)}`, cmp: 'frente al período anterior de igual duración' };
+  if (h === 'dia') return { now: 'hoy', cmp: 'frente a la sesión anterior', short: 'vs. ayer' };
+  if (h === 'semana') return { now: 'hoy', cmp: 'frente a hace una semana (5 sesiones)', short: 'vs. hace 1 semana' };
+  if (h === 'mes') return { now: 'hoy', cmp: 'frente a hace un mes (21 sesiones)', short: 'vs. hace 1 mes' };
+  if (h === 'ytd') return { now: 'hoy', cmp: 'frente al cierre del año pasado', short: 'en el año' };
+  const f = V && V.from ? fmtDate(V.from, 'short') : 'la fecha elegida';
+  return { now: 'hoy', cmp: `frente al ${f}`, short: `vs. ${f}` };
 }
 
 // Detalle de un componente para hojas y listas.
@@ -440,6 +466,8 @@ export function compSub(c, kind) {
   if (c.part) return `${fmtVal(c, n.raw)}${p}${ventana}`;
   if (c.tf === 'dev') return `${fmtSigned(n.raw * 100, 1)}% vs. su promedio de 1 año${p}${ventana}`;
   if (c.tf === 'rvol') return `${fmt(n.raw, 1)}% anualizada${p}${ventana}`;
+  if (c.tf === 'mom125') return `${fmtSigned(n.raw * 100, 1)}% vs. su media de 125 días${p}${ventana}`;
+  if (c.key === 'refugio') return `${String(fmtSigned(n.raw, 1)).replace(/^-/, '−')} pp a favor de las ${n.raw >= 0 ? 'acciones' : 'bonos'} en 20 días${p}${ventana}`;
   const raw = c.key === 'vix' || c.key === 'vxeem' ? fmt(n.raw, 1)
     : ['baa', 'hy', 'emhy', 'euhy', 'asia'].includes(c.key) ? `${fmt(n.raw * 100, 0)} pb`
       : ['tasas', 'infl', 'real'].includes(c.key) ? `${fmt(n.raw, 2)}%`

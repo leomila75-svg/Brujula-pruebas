@@ -18,16 +18,18 @@ const ARCS = [
 ];
 const TICK_MINOR = 'M50.2 130.2L45.3 129.4M53.9 114.8L49.2 113.2M60 100.1L55.6 97.9M68.3 86.6L64.2 83.7M90.6 64.3L87.7 60.2M104.1 56L101.9 51.6M118.8 49.9L117.2 45.2M134.2 46.2L133.4 41.3M165.8 46.2L166.6 41.3M181.2 49.9L182.8 45.2M195.9 56L198.1 51.6M209.4 64.3L212.3 60.2M231.7 86.6L235.8 83.7M240 100.1L244.4 97.9M246.1 114.8L250.8 113.2M249.8 130.2L254.7 129.4';
 const TICK_MAJOR = 'M54 146L44 146M82.1 78.1L75 71M150 50L150 40M217.9 78.1L225 71M246 146L256 146';
-export function gauge(score, label = '') {
+// Velocímetro con aguja de centro (v5.2): la aguja sale del eje y llega al arco; el número va debajo del eje.
+// «gk» identifica el velocímetro para animar su aguja cuando cambia el valor (ver anim.js).
+export function gauge(score, label = '', gk = 'main') {
   const has = score != null && isFinite(score);
-  const rot = has ? ((score - 50) * 1.8).toFixed(1) : 0;
-  return `<svg class="gauge" viewBox="0 0 300 172" role="img" aria-label="${esc(label)}">
+  const rot = has ? +((clamp(score, 0, 100) - 50) * 1.8).toFixed(1) : 0;
+  return `<svg class="gauge" viewBox="0 0 300 206" role="img" aria-label="${esc(label)}" data-gk="${esc(gk)}" data-r="${rot}">
 ${ARCS.map(([d, c]) => `<path d="${d}" class="arc ${c}"/>`).join('')}
 <path d="${TICK_MINOR}" class="tick"/><path d="${TICK_MAJOR}" class="tick major"/>
 <text x="34" y="166" class="g-end">Aversión</text><text x="266" y="166" class="g-end">Euforia</text>
-${has ? `<g class="ndl" style="--r:${rot}deg" transform="rotate(${rot} 150 146)"><path d="M150 50 L143 16 L157 16 Z" class="needle"/></g>` : ''}
-<text x="150" y="116" class="g-score">${has ? Math.round(score) : '—'}</text>
-<text x="150" y="137" class="g-sub">de 100</text>
+${has ? `<g class="ndl" transform="rotate(${rot} 150 146)"><path d="M150 52 L155.5 146 L150 162 L144.5 146 Z" class="needle"/><path d="M150 52 L150 146" class="needle-l"/></g>` : ''}
+<circle cx="150" cy="146" r="10" class="hub"/><circle cx="150" cy="146" r="3.6" class="hub-in"/>
+<text x="150" y="201" class="g-score">${has ? Math.round(score) : '—'}</text>
 </svg>`;
 }
 

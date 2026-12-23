@@ -4,13 +4,13 @@ import { gauge, spark, zoneBar, riskMatrix, riskRadar, fmtDate } from './charts.
 import { quote, tilesFor, heatmap, PERIODS, VMAX, tagNews, inst, retSeries } from './model.js';
 import { rankedNews, HZ_TXT } from './lectura.js';
 import { roBar, roDetail } from './riskonoff.js';
-import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay, memoria } from './indices.js';
+import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay, memoria, seriesFor } from './indices.js';
 import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
 import { aiTime, audioState, whyFor } from './mercado-ia.js';
 import { pvModelFor, pvState } from './mispv.js';
 import { hoyLine } from './mispv-extra.js';
 import { lpCard } from './largo-plazo.js';
-import { sinceStrip } from './visita.js';
+import { sinceLine } from './visita.js';
 import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
 import { regimeOf, regimeCard } from './regimen.js';
 import { calendarCard, wirpCard, calNote, WIRP_NOTE } from './vista-mercados.js';
@@ -130,7 +130,7 @@ const dTone = (kind, d) => (d == null || Math.abs(d) < 0.5 ? 'neu' : kind === 'v
 function deltaTxt(V, short = false) {
   if (!V || V.delta == null) return '';
   const a = Math.abs(V.delta);
-  const cmp = short ? { dia: 'vs. ayer', semana: 'vs. semana anterior', mes: 'vs. mes anterior', ytd: 'vs. período anterior', desde: 'vs. período anterior' }[V.horizon] : perText(V.horizon, V).cmp;
+  const P = perText(V.horizon, V), cmp = short ? P.short : P.cmp;
   return a < 0.5 ? `Sin cambio ${cmp}` : `${V.delta > 0 ? '▲' : '▼'} ${fmt(a, 1)} pts ${cmp}`;
 }
 const NEED = {
@@ -138,20 +138,24 @@ const NEED = {
   em: 'datos de FRED y la historia de EMXC (Twelve Data)', colombia: 'datos de FRED, la TRM y la historia de COLO (Twelve Data)'
 };
 
-function hzSeg(c, kind = 'apetito') {
-  const Ik = c.I && c.I[kind];
+// Selector de horizonte (uno solo para toda la app: si se cambia aquí, cambia en todos los módulos). v5.2: el valor es
+// siempre el de hoy; cada botón muestra cuánto cambió frente al inicio de su horizonte.
+function hzSeg(c, kind = 'apetito', mini = false) {
+  const Ik = c.I && (kind === 'valoracion' ? c.I.valView || c.I.valoracion : c.I[kind]);
   const from = c.S.hzFrom || defaultFrom();
-  const seg = `<div class="seg hz" role="group" aria-label="Horizonte">${HORIZONS.map(([v, t]) => {
+  if (mini) {
+    return `<div class="seg hz mini" role="group" aria-label="Horizonte (se aplica a toda la app)">${HORIZONS.map(([v, t]) => `<button type="button" data-act="hz" data-v="${v}" aria-pressed="${v === c.ui.hz}">${esc(v === 'desde' ? fmtDate(from, 'short') : t)}</button>`).join('')}</div>`;
+  }
+  const seg = `<div class="seg hz" role="group" aria-label="Horizonte: cambio frente al inicio de cada período (se aplica a toda la app)">${HORIZONS.map(([v, t]) => {
     const H = Ik && Ik.byH[v];
-    const sc = H && H.value != null ? Math.round(H.value) : null;
-    const zi = kind === 'riesgo' ? '' : `z${zIdx(sc)}`;
-    const lab = v === 'desde' ? `Desde el ${fmtDate(from)}` : v === 'dia' ? 'Día (hoy)' : `${t} (promedio)`;
-    return `<button type="button" data-act="hz" data-v="${v}" aria-pressed="${v === c.ui.hz}" aria-label="${esc(lab)}${sc == null ? '' : `: ${sc} de 100`}"><span>${esc(t)}</span>${sc == null ? `<small>${v === 'desde' ? esc(fmtDate(from, 'short')) : '—'}</small>` : `<b class="${kind === 'riesgo' ? 'r-' + riskTone(sc) : zi}">${sc}</b>`}</button>`;
+    const dd = H && H.delta != null ? H.delta : null;
+    const lab = v === 'desde' ? `Desde el ${fmtDate(from)}` : v === 'dia' ? 'Día' : t;
+    const tone = dTone(kind, dd);
+    return `<button type="button" data-act="hz" data-v="${v}" aria-pressed="${v === c.ui.hz}" aria-label="${esc(lab)}${dd == null ? '' : `: ${dd >= 0 ? 'sube' : 'baja'} ${fmt(Math.abs(dd), 0)} puntos`}"><span>${esc(t)}</span>${dd == null ? `<small>${v === 'desde' ? esc(fmtDate(from, 'short')) : '—'}</small>` : `<b class="hd t-${tone}">${Math.abs(dd) < 0.5 ? '=' : `${dd > 0 ? '▲' : '▼'}${fmt(Math.abs(dd), 0)}`}</b>`}</button>`;
   }).join('')}</div>`;
   if (c.ui.hz !== 'desde') return seg;
-  // Fecha de inicio: hasta 5 años atrás (los percentiles necesitan la historia previa) y hasta ayer.
   const max = addDays(todayStr(), -1), min = addDays(todayStr(), -1826);
-  return `${seg}<div class="hz-from"><label for="hz-from">Calcular desde</label><input type="date" id="hz-from" value="${esc(from)}" min="${min}" max="${max}"><span>hasta hoy</span></div>`;
+  return `${seg}<div class="hz-from"><label for="hz-from">Comparar desde</label><input type="date" id="hz-from" value="${esc(from)}" min="${min}" max="${max}"><span>hasta hoy</span></div>`;
 }
 // Selector de región: mapa del mundo con la región elegida resaltada; las etiquetas sobre el mapa son los botones.
 const MAP_KEY = { us: 'usa', eu: 'euro', cn: 'china', em: 'emx', colombia: 'colombia' };
@@ -182,8 +186,8 @@ function valEmpty(c, V) {
 }
 // Componentes de un instrumento: barra = puntaje orientado como el instrumento (0–100).
 function compRows(V, kind, max = 99) {
-  // En Semana, Mes, YTD y Desde la barra es el promedio del período; el dato del indicador es el de hoy.
-  const pre = V.horizon === 'dia' ? '' : 'Hoy: ';
+  // v5.2: barra y dato son los de hoy; la flecha es el cambio frente al inicio del horizonte elegido.
+  const pre = '';
   return V.comps.slice(0, max).map((x) => {
     const sc = kind === 'apetito' ? x.score : x.v;
     const d = kind === 'apetito' ? x.d : x.v != null && x.prev != null ? x.v - x.prev : null;
@@ -201,15 +205,15 @@ function memRow(c) {
   const zt = (v) => (v < 20 ? 'z1' : v < 40 ? 'z2' : v < 60 ? 'z3' : v < 80 ? 'z4' : 'z5');
   return `<ul class="memo" aria-label="Brújula en fechas anteriores">${m.map((x) => `<li title="${esc(zoneFor('apetito', x.v))} · ${esc(x.date)}"><small>${esc(x.label)}</small><b class="${zt(x.v)}">${fmt(x.v, 0)}</b><span>${esc(zoneFor('apetito', x.v))}</span></li>`).join('')}</ul>`;
 }
-export function brujulaCard(c) {
-  const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc);
+export function brujulaCard(c, opt = {}) {
+  const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc), withG = opt.gauge !== false;
   let body;
   if (!V || V.value == null) {
-    body = `${gauge(null, 'Brújula sin datos')}${hzSeg(c)}<p class="muted center">Se necesitan ${NEED[sc] || NEED.global} para calcular la Brújula${c.ui.hz === 'desde' ? ' desde la fecha elegida' : ''}.</p>`;
+    body = `${withG ? gauge(null, 'Brújula sin datos') : ''}${hzSeg(c)}<p class="muted center">Se necesitan ${NEED[sc] || NEED.global} para calcular la Brújula${c.ui.hz === 'desde' ? ' desde la fecha elegida' : ''}.</p>`;
   } else {
     const live = V.live ? '<span class="live-tag">En vivo</span>' : '';
-    body = `<div class="gauge-wrap">${gauge(V.value, `Brújula ${scName}, ${hzName(c.ui.hz)}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div>
-<div class="regime"><strong>${esc(V.zone)}</strong>${live}<span class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V))}</span></div>
+    body = `${withG ? `<div class="gauge-wrap">${gauge(V.value, `Brújula ${scName}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div>` : ''}
+<div class="regime"><strong>${withG ? '' : `<b class="rg-v z${zIdx(V.value)}">${Math.round(V.value)}</b>`}${esc(V.zone)}</strong>${live}<span class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V))}</span></div>
 ${memRow(c)}${hzSeg(c)}
 <div class="ichart" data-chart="inst" data-kind="apetito" aria-hidden="true"></div>
 <button type="button" class="cm-btn" data-act="pillar" data-v="apetito" aria-label="Ver los componentes de la Brújula"><ul class="cms">${compRows(V, 'apetito')}</ul></button>`;
@@ -221,7 +225,8 @@ ${scopeChips(c)}${body}</section>`;
 export const BRU_METHOD = `<p><b>Qué mide.</b> ¿Qué tan dispuesto está el mercado a asumir riesgo? Cada componente mide aversión al riesgo: volatilidad, diferencial de crédito o monedas refugio.</p>
 <p><b>Cómo se calcula.</b> El nivel de cada componente se ubica como <b>percentil de sus últimos ${YEARS} años</b> (0 = el más bajo del período, 100 = el más alto). La Brújula es <b>100 menos el promedio ponderado</b> de esos percentiles: 100 = calma total, 0 = pánico. Por defecto todos los componentes pesan lo mismo.</p>
 <p><b>Zonas.</b> 0–20 aversión extrema · 20–40 aversión · 40–60 neutral · 60–80 apetito · 80–100 euforia.</p>
-<p><b>Horizontes.</b> Día = el valor de hoy. Semana, Mes, YTD y Desde = promedio de los valores diarios del período (5 sesiones, 21 sesiones, desde el 1 de enero o desde la fecha elegida).</p>
+<p><b>Componentes de acciones (v5.2, Global y EE.UU.).</b> <i>Impulso del S&amp;P 500</i>: distancia del índice a su media de 125 sesiones (alto = apetito). <i>Acciones frente a bonos</i>: retorno del S&amp;P 500 en 20 sesiones menos el retorno total aproximado del Tesoro a 10 años en el mismo lapso (alto = se prefieren acciones; bajo = se buscan bonos como refugio).</p>
+<p><b>Horizontes.</b> La Brújula muestra siempre el apetito por riesgo de <b>hoy</b>. El horizonte elige contra cuándo se compara y cuánta trayectoria se ve: Día = frente a la sesión anterior; Semana = frente a hace 5 sesiones; Mes = frente a hace 21; YTD = frente al cierre del año pasado; Desde = frente a la fecha elegida.</p>
 <p class="muted">Volatilidades realizadas: 21 sesiones, anualizadas. Monedas: desvío frente a su promedio de 1 año. Barra más larga = más apetito por riesgo.</p>`;
 export function bruSheet(c) {
   const V = c.V.apetito, sc = c.ui.scope, scName = scopeName(sc);
@@ -231,7 +236,7 @@ export function bruSheet(c) {
   const rows = V.comps.map((x, i) => `<li><span class="bw-h"><label for="bw-${i}">${esc(x.name)}</label><span class="bw-sc" title="Apetito de este componente (0–100)">${x.score == null ? '—' : fmt(x.score, 0)}</span><output id="bwo-${i}">${fmt((x.w || 0) * 100, 0)} %</output></span>
 <input type="range" class="bw-sl" id="bw-${i}" data-i="${i}" data-k="${esc(x.key)}" min="0" max="100" step="1" value="${Math.round((x.w || 0) * 100)}"></li>`).join('');
   return `<div class="bru-sh">${head}
-<div class="bw-top"><div class="gauge-wrap" id="bw-g">${gauge(V.value, `Brújula ${scName}: ${Math.round(V.value)} de 100, ${V.zone}`)}</div><p class="bw-z"><b id="bw-z">${esc(V.zone)}</b><small>${esc(hzName(c.ui.hz))}</small></p></div>
+<div class="bw-top"><div class="gauge-wrap" id="bw-g">${gauge(V.value, `Brújula ${scName}: ${Math.round(V.value)} de 100, ${V.zone}`, 'bw')}</div><p class="bw-z"><b id="bw-z">${esc(V.zone)}</b><small>${esc(hzName(c.ui.hz))}</small></p></div>
 <div class="bw-hd"><h3 class="lec-h">Ponderaciones</h3><span class="bw-cols"><span>Apetito</span><span>Peso</span></span></div>
 <ul class="bw">${rows}</ul>
 <div class="btn-row"><button type="button" class="btn sm ghost" data-act="bw-eq"${custom ? '' : ' disabled'}>Pesos iguales</button></div>
@@ -251,7 +256,7 @@ export function instCard(c, kind) {
   return `<section class="card inst" aria-labelledby="h-${kind}">${head}
 <div class="in-top"><b class="in-v z${z}">${Math.round(V.value)}</b><span class="in-z"><strong>${esc(V.zone)}</strong><small class="in-hz">${esc(cap(HZ_TXT[c.ui.hz] || 'hoy'))}${isVal ? ` frente a ${valYears(c.S)} años` : ''}</small><small class="t-${dTone(kind, V.delta)}">${esc(deltaTxt(V, true))}</small></span></div>
 ${zoneBar(V.value, V.prev, `${K.title}: ${Math.round(V.value)} de 100, ${V.zone}`)}<div class="zb-lab" aria-hidden="true">${ZLAB[kind].map((t) => `<span>${t}</span>`).join('')}</div>
-<div class="ichart sm" data-chart="inst" data-kind="${chartKind(kind)}" aria-hidden="true"></div>
+${hzSeg(c, kind, true)}<div class="ichart sm" data-chart="inst" data-kind="${chartKind(kind)}" aria-hidden="true"></div>
 ${isVal ? `<a class="cm-btn" href="#valoracion" aria-label="Ver Valoración por región"><ul class="cms">${compRows(V, kind)}</ul></a><a class="link block" href="#valoracion">Ver Valoración por región${I.chev}</a>` : `<button type="button" class="cm-btn" data-act="pillar" data-v="${kind}" aria-label="Ver los componentes de ${K.title}"><ul class="cms">${compRows(V, kind)}</ul></button>`}
 </section>`;
 }
@@ -301,7 +306,7 @@ export function mapaCard(c, full = false) {
 ${R.k === 'fecha' ? `<div class="hz-from"><label for="rd-from">Comparar con el</label><input type="date" id="rd-from" value="${esc(R.dc)}" min="${min}" max="${max}"></div>` : ''}`;
   } else {
     F = focos(V);
-    const per = c.ui.hz === 'dia' ? 'hoy frente a ayer' : `${perText(c.ui.hz, V).now} ${perText(c.ui.hz, V).cmp}`;
+    const per = `hoy ${perText(c.ui.hz, V).cmp}`;
     const pts = F.filter((x) => x.score != null).map((x) => ({ sn: x.sn, name: x.name, x: x.score, y: x.d == null ? 0 : x.d, tone: x.st.tone, state: x.st.label }));
     fig = `${riskMatrix(pts, { label: `Mapa de riesgos ${scopeName(c.ui.scope)}`, years: YEARS })}
 <div class="mq-leg" aria-hidden="true"><span><i class="alt"></i>Riesgo alto</span><span><i class="mod"></i>Moderado</span><span><i class="baj"></i>Bajo</span></div>`;
@@ -569,11 +574,73 @@ ${pn.div}
 ${stale.length ? `<p class="note">Sin movimiento de hoy todavía: ${esc(stale.join(', '))}.</p>` : ''}</section>`;
 }
 
+// ---------- Tablero (v5.2): el estado del mercado de un vistazo ----------
+// Velocímetro de la Brújula (apetito por riesgo de hoy) y, a su lado, Tendencia, Valoración, Riesgo y VIX: nivel de
+// hoy, zona, barra 0–100 con el punto de comparación y el cambio frente al inicio del horizonte elegido.
+const EX_K = [['tendencia', 'Tendencia'], ['valoracion', 'Valoración'], ['riesgo', 'Riesgo']];
+const dTxt = (d, dec = 0) => (d == null ? '' : Math.abs(d) < (dec ? 0.05 : 0.5) ? '=' : `${d > 0 ? '▲' : '▼'}${fmt(Math.abs(d), dec)}`);
+function exRow(c, kind, title) {
+  const V = vOf(c, kind), Ik = iOf(c, kind);
+  if (!V || V.value == null) return `<li><span class="ex-r na"><span class="ex-n"><b>${title}</b><small>Sin datos</small></span></span></li>`;
+  const risk = kind === 'riesgo', v = V.value;
+  const zc = risk ? `r-${riskTone(v)}` : `z${zIdx(v)}`, zone = risk ? zoneFor('riesgo', v) : V.zone;
+  let path = [];
+  try { path = seriesFor(Ik, c.ui.hz, c.S).map((x) => x[1]); } catch (e) { /* sin trayectoria */ }
+  const tone = dTone(kind, V.delta);
+  return `<li><button type="button" class="ex-r ${zc}${risk ? ' rk' : ''}" data-act="pillar" data-v="${kind}" aria-label="${esc(title)}: ${Math.round(v)} de 100, ${esc(zone)}. ${esc(deltaTxt(V))}. Ver detalle">
+<span class="ex-n"><b>${title}</b><small>${esc(zone)}</small></span><span class="ex-v">${Math.round(v)}</span>
+${zoneBar(v, V.prev, '')}<span class="ex-f">${spark(path, tone, 64, 18)}<small class="t-${tone}">${esc(dTxt(V.delta))}</small></span></button></li>`;
+}
+// VIX: volatilidad implícita de las opciones del S&P 500 a 1 mes (la única referencia de volatilidad de la app).
+function vixInfo(c) {
+  const s = c.D.fred && c.D.fred.VIXCLS;
+  if (!s || s.length < 300) return null;
+  const v = s[s.length - 1][1], d = s[s.length - 1][0];
+  const Ig = (c.G && c.G.I && (c.G.I.tendencia || c.G.I.apetito)) || null;
+  const base = Ig && Ig.byH[c.ui.hz] ? Ig.byH[c.ui.hz].w.base : null;
+  const ib = base ? U_idx(s, base) : -1;
+  const b = ib >= 0 ? s[ib][1] : null;
+  const cut = `${+d.slice(0, 4) - 5}${d.slice(4)}`;
+  const xs = s.filter((x) => x[0] > cut).map((x) => x[1]);
+  const pct = xs.length ? (100 * xs.filter((x) => x <= v).length) / xs.length : null;
+  return { v, d, b, delta: b != null ? v - b : null, pct, live: !!s.liveAt, zone: v >= 30 ? 'Alta tensión' : v >= 20 ? 'Para vigilar' : v >= 15 ? 'Normal' : 'Calma' };
+}
+const U_idx = (s, d) => { let lo = 0, hi = s.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m][0] <= d) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
+function vixRow(c) {
+  const X = vixInfo(c);
+  if (!X) return '';
+  const zc = X.v >= 30 ? 'r-critical' : X.v >= 20 ? 'r-serious' : X.v >= 15 ? 'r-warn' : 'r-good';
+  const tone = X.delta == null || Math.abs(X.delta) < 0.05 ? 'neu' : X.delta > 0 ? 'neg' : 'pos';
+  return `<li><a class="ex-r ${zc} rk" href="#activo-vix" aria-label="VIX ${fmt(X.v, 1)}, ${esc(X.zone)}, percentil ${fmt(X.pct, 0)} de 5 años">
+<span class="ex-n"><b>VIX</b><small>${esc(X.zone)}${X.live ? ' · en vivo' : ''}</small></span><span class="ex-v">${fmt(X.v, 1)}</span>
+${zoneBar(X.pct, null, '')}<span class="ex-f"><small class="ex-p">pctl. ${fmt(X.pct, 0)} (5 años)</small><small class="t-${tone}">${esc(dTxt(X.delta, 1))}</small></span></a></li>`;
+}
+function scopeSeg(c) {
+  return `<div class="seg ex-sc" role="group" aria-label="Región">${SCOPES.map(([v, t]) => `<button type="button" data-act="scope" data-v="${v}" aria-pressed="${v === c.ui.scope}">${esc(t)}</button>`).join('')}</div>`;
+}
+export function execPanel(c) {
+  const V = c.V.apetito, sc = c.ui.scope;
+  const nt = infoNote('Estado del mercado', `<p>El tablero resume en una pantalla los indicadores de la app para la región elegida.</p>
+<p><b>Brújula</b> (velocímetro): apetito por riesgo de hoy, de 0 (pánico) a 100 (euforia). <b>Tendencia</b>: qué tan estirados están los precios frente a sus medias de 50 y 200 días. <b>Valoración</b>: qué tan caros están acciones, bonos y moneda frente a su historia. <b>Riesgo</b>: Mapa de riesgos (tasas, curva, inflación esperada, estrés, petróleo y monedas). <b>VIX</b>: volatilidad implícita de las opciones del S&amp;P 500 a 1 mes, con su percentil de 5 años.</p>
+<p><b>Horizonte.</b> Los niveles son siempre los de hoy. El horizonte elige contra cuándo se comparan (flechas, punto gris en cada barra y la línea de la trayectoria) y se aplica a toda la app.</p>`);
+  const g = V && V.value != null
+    ? `<div class="ex-g">${gauge(V.value, `Brújula ${scopeName(sc)}: ${Math.round(V.value)} de 100, ${V.zone}`, 'ex')}
+<p class="ex-z"><button type="button" class="ex-zb" data-act="bru" aria-label="Brújula: cómo se calcula y ponderaciones"><strong class="z${zIdx(V.value)}">${esc(V.zone)}</strong></button><small class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V, true))}</small>${V.live ? '<span class="live-tag">En vivo</span>' : ''}</p></div>`
+    : `<div class="ex-g">${gauge(null, 'Brújula sin datos', 'ex')}<p class="ex-z"><small>Brújula sin datos suficientes</small></p></div>`;
+  return `<section class="card exec" aria-labelledby="h-exec"><div class="card-h"><h2 id="h-exec">Estado del mercado${nt.btn}</h2><span class="h-sub">${esc(scopeName(sc))} · ${esc(hzName(c.ui.hz))}</span></div>${nt.div}
+${scopeSeg(c)}
+<div class="ex-b">${g}<ul class="ex-k">${EX_K.map(([k, t]) => exRow(c, k, t)).join('')}${vixRow(c)}</ul></div>
+${hzSeg(c, 'apetito')}${sinceLine(c)}</section>`;
+}
+function hzFromInput(c) {
+  const from = c.S.hzFrom || defaultFrom(), max = addDays(todayStr(), -1), min = addDays(todayStr(), -1826);
+  return `<div class="hz-from"><label for="hz-from">Comparar desde</label><input type="date" id="hz-from" value="${esc(from)}" min="${min}" max="${max}"><span>hasta hoy</span></div>`;
+}
 export function viewHome(c) {
   // Orden pensado para el iPad (filas parejas); en el celular, CSS reordena en una sola columna.
   // El Mapa de riesgos, los impulsores y los mercados viven en sus pestañas (Riesgo, El mercado hoy y Noticias, Mercados).
-  return `${banner(c)}${sinceStrip(c)}${ticker(c)}${lecturaStrip(c)}${alertStrip(c)}<div class="home-grid">
-<div class="hm-s s-bru">${brujulaCard(c)}</div>
+  return `${banner(c)}${ticker(c)}${execPanel(c)}${lecturaStrip(c)}${watchCard(c)}<div class="home-grid">
+<div class="hm-s s-bru">${brujulaCard(c, { gauge: false })}</div>
 <div class="hm-s s-ins">${instCard(c, 'tendencia')}${instCard(c, 'valoracion')}</div>
 <div class="hm-s s-pul">${pulsoCard(c)}</div>
 <div class="hm-s s-reg">${regionesCard(c)}</div></div>
@@ -602,7 +669,7 @@ function compCard(c, kind) {
   const V = vOf(c, kind), K = KIND[kind];
   if (!V || V.value == null) return `<section class="card"><div class="card-h"><h2 class="h-icon">${KICON[kind]}${K.title}</h2></div>${kind === 'valoracion' ? valSel(c) + valEmpty(c, V) : '<p class="muted">Sin datos suficientes.</p>'}</section>`;
   return `<section class="card"><div class="card-h"><h2 class="h-icon">${KICON[kind]}${K.title}</h2><button type="button" class="badge" data-act="pillar" data-v="${kind}" aria-label="${esc(K.title)}: ${fmt(V.value, 0)}, ${esc(V.zone)}. Ver detalle">${fmt(V.value, 0)} · ${esc(V.zone)}</button></div>
-<p class="note pre">${esc(K.q)} ${V.horizon === 'dia' ? 'Valor de hoy' : esc(cap(perText(V.horizon, V).now))}.</p>${kind === 'valoracion' ? valSel(c) : ''}<ul class="cms">${compRows(V, kind)}</ul>${V.note ? `<p class="note">${esc(V.note)}</p>` : ''}</section>`;
+<p class="note pre">${esc(K.q)} Nivel de hoy; cambio ${esc(perText(V.horizon, V).cmp)}.</p>${kind === 'valoracion' ? valSel(c) : ''}<ul class="cms">${compRows(V, kind)}</ul>${V.note ? `<p class="note">${esc(V.note)}</p>` : ''}</section>`;
 }
 export function viewRisk(c) {
   return `<h1 class="page-h">Riesgo<small>${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))}</small></h1>${scopeChips(c)}${hzSeg(c, 'riesgo')}
@@ -688,18 +755,18 @@ export function pillarSheet(c, kind, opt = {}) {
   const Ik = iOf(c, kind);
   const cells = HORIZONS.map(([h, t]) => {
     const H = Ik.byH[h];
-    const v = H && H.value != null ? Math.round(H.value) : null;
+    const b = H && H.prev != null ? Math.round(H.prev) : null;
     const d = H && H.delta != null ? H.delta : null;
-    return `<div class="sh-c${h === c.ui.hz ? ' on' : ''}"><span>${esc(t)}</span><b>${v == null ? '—' : v}</b><small class="t-${dTone(kind, d)}">${d == null ? '' : `${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)}`}</small></div>`;
+    return `<button type="button" class="sh-c${h === c.ui.hz ? ' on' : ''}" data-act="hz" data-v="${h}" aria-pressed="${h === c.ui.hz}"><span>${esc(t)}</span><b class="t-${dTone(kind, d)}">${d == null ? '—' : Math.abs(d) < 0.5 ? '=' : `${d > 0 ? '+' : '−'}${fmt(Math.abs(d), Math.abs(d) < 10 ? 1 : 0)}`}</b><small>${b == null ? '' : `desde ${b}`}</small></button>`;
   }).join('');
   const vp = kind === 'valoracion' ? valPart(c.S) : 'all';
   return `<h2>${esc(K.title)}${vp !== 'all' ? ` · ${esc(PART_NAME[vp])}` : ''}${K.sub ? ` · ${esc(K.sub)}` : ''} · ${esc(V.scopeName)}</h2>
 <p class="muted">${esc(K.q)}</p>
 <div class="sh-big"><b class="${kind === 'riesgo' ? 'r-' + riskTone(V.value) : 'z' + zIdx(V.value)}">${Math.round(V.value)}</b><span><strong>${esc(kind === 'riesgo' ? zoneFor('riesgo', V.value) : V.zone)}</strong><small>${esc(cap(perText(V.horizon, V).now))} · ${esc(deltaTxt(V))}</small></span></div>
-<div class="sh-hz" aria-label="Valor por horizonte (cambio frente al período anterior)">${cells}</div>
+<div class="sh-hz" role="group" aria-label="Horizonte: cambio frente al inicio de cada período">${cells}</div>${c.ui.hz === 'desde' ? hzFromInput(c) : ''}
 ${kind === 'valoracion' && !opt.noSel ? valSel(c) : ''}
 <div class="fig sm" data-chart="inst" data-kind="${chartKind(kind)}"></div>
-<h3 class="lec-h">Componentes · ${esc(perText(V.horizon, V).now)}</h3><ul class="cms">${compRows(V, kind)}</ul>
+<h3 class="lec-h">Componentes hoy · flecha: cambio ${esc(perText(V.horizon, V).cmp)}</h3><ul class="cms">${compRows(V, kind)}</ul>
 ${kind === 'valoracion' && V.scope !== 'global' ? valHist(c, V) : ''}
 ${opt.noSel ? '' : `<p class="muted sm">${esc(EXPL[kind])}${V.note ? ' ' + esc(V.note) : ''}</p>`}`;
 }
@@ -789,6 +856,58 @@ ${voiceCard(S)}
 }
 
 // ---------- Alertas de riesgo (VIX y volatilidad) ----------
+// «Para vigilar» (v5.2): lo que puede mover el mercado hoy y mañana, con datos en vivo de la app. Los datos de alto
+// impacto del calendario (con el dato observado y su sorpresa si ya salió), el VIX solo si está alto o salta (una sola
+// referencia: opciones del S&P 500 a 1 mes, en vivo) y el foco del Mapa de riesgos en alerta.
+const WREG = { global: ['us', 'eu', 'cn', 'co'], us: ['us'], eu: ['eu'], cn: ['cn'], em: ['em'], colombia: ['co', 'us'] };
+const bogDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+const bogHour = (iso) => new Date(iso).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0');
+const SORP = { positiva: 'positiva', negativa: 'negativa', en_linea: 'en línea', arriba: 'por encima', abajo: 'por debajo' };
+export function sorpTxt(so) {
+  if (!so) return '';
+  return so.sentido === 'en_linea' ? 'en línea con lo esperado' : `sorpresa ${SORP[so.sentido] || so.sentido}${so.magnitud ? ' ' + so.magnitud : ''}`;
+}
+export function sorpTone(so) { return !so ? 'neu' : so.sentido === 'positiva' ? 'pos' : so.sentido === 'negativa' ? 'neg' : 'neu'; }
+function watchItems(c) {
+  const out = [];
+  const C = c.D.cal, regs = WREG[c.ui.scope] || WREG.global;
+  if (C && C.eventos) {
+    const hoy = bogDay(new Date().toISOString());
+    const man = bogDay(new Date(Date.now() + (new Date().getDay() === 5 ? 3 : 1) * 864e5).toISOString());
+    const evs = C.eventos.map((e, i) => ({ ...e, i, k: bogDay(e.fecha) }))
+      .filter((e) => regs.includes(e.region) && e.impacto === 'alto' && (e.k === hoy || e.k === man))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    // Primero los que ya salieron hoy con sorpresa, luego los que faltan.
+    const mw = (e) => (!e.sorpresa || e.sorpresa.sentido === 'en_linea' ? 0 : { fuerte: 3, moderada: 2, leve: 1 }[e.sorpresa.magnitud] || 1);
+    const done = evs.filter((e) => e.observado && e.k === hoy).sort((a, b) => mw(b) - mw(a)), next = evs.filter((e) => !e.observado);
+    for (const e of [...done.slice(0, 2), ...next].slice(0, 3)) {
+      const reg = { us: 'EE.UU.', eu: 'Zona euro', cn: 'China', co: 'Colombia', em: 'EM' }[e.region] || '';
+      const when = e.k === hoy ? `Hoy ${bogHour(e.fecha)}` : `Mañana ${bogHour(e.fecha)}`;
+      const txt = e.observado ? `${reg} · ${e.titulo}: ${ffN(e.observado)}${e.pronostico ? ` vs. ${ffN(e.pronostico)} esperado` : ''}`
+        : `${reg} · ${e.titulo}${e.pronostico ? ` · esperado ${ffN(e.pronostico)}` : ''}${e.anterior ? ` (anterior ${ffN(e.anterior)})` : ''}`;
+      out.push({ ic: e.observado ? 'cal' : 'clock', when: e.observado ? `Salió\n${bogHour(e.fecha)}` : when.replace(' ', '\n'), txt, tag: e.observado ? sorpTxt(e.sorpresa) : '', tone: e.observado ? sorpTone(e.sorpresa) : 'neu', href: '#mercados', mk: 'calendario' });
+    }
+  }
+  const X = vixInfo(c);
+  if (X) {
+    const s = c.D.fred.VIXCLS, prev = s.length > 1 ? s[s.length - 2][1] : null, dd = prev != null ? X.v - prev : null;
+    if (X.v >= 20 || (dd != null && dd >= 3)) out.unshift({ ic: 'alert', when: X.live ? 'VIX en vivo' : 'VIX al cierre', txt: `VIX en ${fmt(X.v, 1)}${dd != null ? ` (${dd >= 0 ? '+' : '−'}${fmt(Math.abs(dd), 1)} hoy)` : ''}, percentil ${fmt(X.pct, 0)} de 5 años: ${X.v >= 30 ? 'volatilidad alta' : X.v >= 20 ? 'volatilidad por encima de 20' : 'salto fuerte de la volatilidad'}`, tone: X.v >= 30 ? 'neg' : 'warn', href: '#activo-vix' });
+  }
+  const R = c.V.riesgo;
+  if (R && R.comps) {
+    const al = R.comps.map((x) => ({ ...x, score: x.v, d: x.v != null && x.prev != null ? x.v - x.prev : null })).map((x) => ({ ...x, st: focoState(x) }))
+      .filter((x) => x.st.key === 'alerta').sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+    if (al) out.push({ ic: 'alert', when: 'Mapa de riesgos', txt: `${al.name}: en alerta, nivel ${fmt(al.score, 0)} de 100 y subiendo ${perText(c.ui.hz, R).short}`, tone: 'warn', href: '#riesgo' });
+  }
+  return out.slice(0, 4);
+}
+const ffN = (t) => String(t).replace(/(\d)\.(\d)/g, '$1,$2').replace(/%$/, ' %');
+export function watchCard(c) {
+  const W = watchItems(c);
+  if (!W.length) return '';
+  return `<section class="card wch" aria-labelledby="h-wch"><div class="card-h"><h2 id="h-wch" class="h-icon">${I.alert}Para vigilar</h2><button type="button" class="link sm" data-act="mk" data-v="calendario" data-go="mercados">Calendario${I.chev}</button></div>
+<ul class="wch-l">${W.map((w) => `<li class="t-${w.tone}"><span class="wch-w">${esc(w.when)}</span><span class="wch-t">${esc(w.txt)}${w.tag ? ` <b class="wch-s t-${w.tone}">${esc(w.tag)}</b>` : ''}</span></li>`).join('')}</ul></section>`;
+}
 export function alertStrip(c) {
   const A = c.D.alr;
   if (!A || !A.mensajes || !A.mensajes.length) return '';
@@ -797,14 +916,14 @@ export function alertStrip(c) {
   return `<a class="alr t-${A.estado}" href="#riesgo"><span class="alr-i" aria-hidden="true">${I.alert}</span><span><b>${A.estado === 'alerta' ? 'Alerta de volatilidad' : 'Para vigilar'}</b> ${esc(A.mensajes.join(' '))}</span></a>`;
 }
 function alertsCard(c) {
-  const A = c.D.alr, U = (A && A.umbral) || { vigilar: 20, alerta: 30, salto: 4, pctl_vol: 80 };
+  const A = c.D.alr, U = (A && A.umbral) || { vigilar: 20, alerta: 30, salto: 4 };
   const can = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const standalone = typeof window !== 'undefined' && (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || navigator.standalone);
   const perm = can ? Notification.permission : 'unsupported';
   const reg = A && A.registro && A.registro.length ? `<ul class="alr-log">${A.registro.slice(0, 5).map((r) => `<li><small>${esc(new Date(r.fecha).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</small> ${esc(r.mensajes.join(' '))}</li>`).join('')}</ul>` : '<p class="note">Sin alertas recientes.</p>';
   return `<section class="card"><div class="card-h"><h2>Alertas de riesgo</h2>${A ? `<span class="badge t-${A.estado === 'calma' ? 'pos' : 'neg'}">VIX ${fmt(A.vix, 1)}</span>` : ''}</div>
-<p class="note pre">Se revisan cada hora de 8 a. m. a 4 p. m. (Bogotá), de lunes a viernes; GitHub puede demorar la revisión hasta una hora. Umbrales: VIX ≥ ${fmt(U.vigilar, 0)} para vigilar y ≥ ${fmt(U.alerta, 0)} alerta; salto del VIX de ${fmt(U.salto, 0)} puntos o más en el día; volatilidad del S&amp;P 500 a 1 mes por encima del percentil ${fmt(U.pctl_vol, 0)} de 5 años.</p>
-${A ? `<p class="note pre">Hoy: ${esc(A.estado === 'calma' ? 'sin alertas' : A.mensajes.join(' '))}${A.vol_spx != null ? ` Volatilidad del S&amp;P 500 a 1 mes: ${fmt(A.vol_spx, 1)} % (percentil ${fmt(A.pctl_vol, 0)}).` : ''}</p>` : ''}
+<p class="note pre">Se revisan cada hora de 8 a. m. a 4 p. m. (Bogotá), de lunes a viernes; GitHub puede demorar la revisión hasta una hora. Umbrales: VIX ≥ ${fmt(U.vigilar, 0)} para vigilar y ≥ ${fmt(U.alerta, 0)} alerta; salto del VIX de ${fmt(U.salto, 0)} puntos o más en el día. El VIX (volatilidad implícita de las opciones del S&amp;P 500 a 1 mes) es la única referencia de volatilidad de la app.</p>
+${A ? `<p class="note pre">Hoy: ${esc(A.estado === 'calma' ? 'sin alertas' : A.mensajes.join(' '))}${A.pctl_vix != null ? ` VIX (opciones del S&amp;P 500 a 1 mes) en el percentil ${fmt(A.pctl_vix, 0)} de 5 años.` : ''}</p>` : ''}
 ${reg}
 <h3 class="pf-h3">Notificaciones en este teléfono</h3>
 ${!can ? '<p class="note">Este navegador no admite notificaciones. En iPhone funcionan con la app agregada a la pantalla de inicio (iOS 16.4 o posterior).</p>'
@@ -857,16 +976,14 @@ ${parts.join('')}
 export function welcomeSheet(c, returning = false) {
   const standalone = typeof window !== 'undefined' && ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
   const step = (n, t, body) => `<li class="wl-s"><span class="wl-n">${n}</span><span class="wl-b"><b>${t}</b>${body}</span></li>`;
-  const news = returning ? `<h3 class="lec-h">Novedades de la versión 4.0</h3><ul class="wl-new">
-<li><b>El mercado hoy</b> (antes «Lectura del día») con el tono del día: Risk on o Risk off, y su intensidad.</li>
-<li><b>Portafolio</b> en cuatro vistas; en el mapa de eficiencia, la gráfica y los controles caben en una sola pantalla.</li>
-<li><b>Nivel de riesgo</b> del portafolio y del benchmark con la escala SRRI (conservador, moderado, agresivo).</li>
-<li><b>Valoración</b> en su propia pestaña: todas las regiones frente a 1, 3, 5 o 10 años de historia.</li>
-<li><b>Mis PV</b> (prototipo): Pensiones Voluntarias de Porvenir con un cliente de ejemplo: saldo, riesgo frente al perfil, desempeño, simulador de aportes, metas e informe en PDF.</li>
-<li>Logo de cada medio en Noticias.</li>
-<li><b>Brújula</b> con ponderaciones ajustables: toca la «i» junto a su título.</li>
-<li>Metodologías detrás de la «i» de cada tarjeta; el detalle completo, en Ajustes (engranaje arriba a la derecha).</li>
-<li>La brújula de vuelta en el encabezado.</li></ul>` : '';
+  const news = returning ? `<h3 class="lec-h">Novedades de la versión 5.2</h3><ul class="wl-new">
+<li><b>Estado del mercado</b> arriba en Inicio: la Brújula y, a su lado, Tendencia, Valoración, Riesgo y VIX, con su cambio en el horizonte elegido.</li>
+<li><b>Un solo horizonte</b> (Día, Semana, Mes, YTD o Desde) para toda la app: los niveles son siempre los de hoy y el horizonte dice contra cuándo se comparan.</li>
+<li><b>Brújula</b> con dos componentes nuevos: impulso del S&amp;P 500 y acciones frente a bonos.</li>
+<li><b>Calendario</b> con el dato observado frente al esperado y la sorpresa calificada (positiva, negativa o en línea; leve, moderada o fuerte).</li>
+<li><b>El mercado hoy</b> de arriba hacia abajo: acciones, renta fija y monedas; en Colombia, TES, dólar y acciones.</li>
+<li><b>Para vigilar</b> más útil: datos de hoy y mañana, VIX en vivo solo si está alto y focos de riesgo en alerta.</li>
+<li>Desde tu última visita, integrado al tablero.</li></ul>` : '';
   return `<div class="wl"><div class="wl-h">${CMP_REP.replace('rep-cmp', 'wl-cmp')}<div><h2>Bienvenido a Brújula de Mercado</h2><p class="muted">El estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.</p></div></div>
 ${news}<h3 class="lec-h">${returning ? 'Para empezar (por si acaso)' : 'Para empezar'}</h3><ol class="wl-steps">
 ${step(1, 'Instala la app', standalone ? '<small>Listo: ya la abriste desde su ícono.</small>' : '<small>iPhone o iPad: en Safari toca Compartir y luego «Agregar a inicio», y ábrela desde ese ícono. Android: en Chrome, menú ⋮ › «Instalar app».</small>')}

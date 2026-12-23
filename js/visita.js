@@ -92,3 +92,15 @@ export function sinceStrip(c) {
 <div class="since-h"><b>Desde tu última visita</b><small>${esc(cuando)}</small><button type="button" class="icon-btn since-x" data-act="since-x" aria-label="Ocultar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 ${items.length ? `<ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="note">Sin cambios relevantes en las señales.</p>'}</section>`;
 }
+
+// v5.2: «Desde tu última visita» integrado al tablero del inicio (una línea con los 4 cambios más relevantes),
+// en lugar de la franja que empujaba hacia abajo la información principal.
+export function sinceLine(c) {
+  if (dismissed || !prev || !prev.t || Date.now() - prev.t < 36e5) return '';
+  const items = sinceItems(c).slice(0, 4);
+  const d = new Date(prev.t);
+  const cuando = d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `<div class="ex-since" aria-label="Qué cambió desde tu última visita"><span class="ex-sh"><b>Desde tu última visita</b><small>${esc(cuando)}</small></span>
+<span class="ex-si">${items.length ? items.map((t) => `<i>${esc(t)}</i>`).join('') : '<i class="q">Sin cambios relevantes</i>'}</span>
+<button type="button" class="icon-btn since-x" data-act="since-x" aria-label="Ocultar los cambios desde la última visita"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+}

@@ -1,6 +1,7 @@
 // Arranque, enrutamiento por hash, eventos y ciclo de actualización.
 import { settings, cache } from './store.js';
 import { viewUtilidades, utSheet } from './utilidades.js';
+import { needles, headCompass, splash, countUp } from './anim.js';
 import { D, hydrate, refresh, hasAnyKey, lastUpdate, busy, loadUt } from './data.js';
 import { quote, retSeries, inst } from './model.js';
 import { lecturaGlobal, lecturaColombia, lecturaSpeech } from './lectura.js';
@@ -224,6 +225,7 @@ function openSheet(html, kind = null, c = null) {
   if (c) mountCharts(c, body);
   sheet.hidden = false;
   requestAnimationFrame(() => sheet.classList.add('open'));
+  needles(sheet, { sweep: true, quiet: settings.get().anim === 0 });
   $('#sheet-close').focus();
 }
 function refreshSheet(c) {
@@ -391,14 +393,15 @@ document.addEventListener('click', async (e) => {
   else if (act === 'close-sheet') closeSheet();
   else if (act === 'since-x') { dismissSince(); render(); }
   else if (act.startsWith('pf-')) pfAction(act, v);
-  else if (act === 'mk') { settings.set({ mk: v }); render(); }
-  else if (act === 'wel-ok') { settings.set({ bienvenida: 4 }); closeSheet(); }
+  else if (act === 'mk') { settings.set({ mk: v }); if (b.dataset.go && ui.route !== b.dataset.go) location.hash = b.dataset.go; else render(); }
+  else if (act === 'wel-ok') { settings.set({ bienvenida: 5 }); closeSheet(); }
   else if (act === 'wel-show') openSheet(welcomeSheet(ctx(), hasAnyKey()), null);
   else if (act === 'push-on') pushOn();
   else if (act === 'rep-enf') { settings.set({ repEnf: v }); render(); }
   else if (act === 'rep-ver') { settings.set({ repVer: v }); render(); }
   else if (act === 'rep-print') { document.documentElement.classList.add('printing'); setTimeout(() => { window.print(); }, 300); }
   else if (act === 'cal-reg') { settings.set({ calReg: v }); render(); }
+  else if (act === 'cal-vista') { settings.set({ calVista: v }); render(); }
   else if (act === 'wirp-h') { settings.set({ wirpH: v }); render(); }
   else if (act === 'cal-ev') { const c = ctx(), ev = c.D.cal && c.D.cal.eventos[+v]; if (ev) openSheet(seriesSheet(c, ev.serie, ev), null, c); }
   else if (act === 'cal-ser') { const c = ctx(); openSheet(seriesSheet(c, v, null), null, c); }
@@ -731,7 +734,7 @@ document.addEventListener('input', (e) => {
   let n = 0, d = 0;
   V.comps.forEach((x, j) => { if (x.score != null && bwDraft[j] > 0) { n += bwDraft[j] * x.score; d += bwDraft[j]; } });
   const v = d ? n / d : null, g = $('#bw-g'), z = $('#bw-z');
-  if (g) g.innerHTML = gauge(v, `Brújula con estos pesos: ${v == null ? 'sin dato' : Math.round(v)} de 100`);
+  if (g) { g.innerHTML = gauge(v, `Brújula con estos pesos: ${v == null ? 'sin dato' : Math.round(v)} de 100`, 'bw'); needles(g, { quiet: settings.get().anim === 0 }); }
   if (z) z.textContent = zoneFor('apetito', v);
 });
 document.addEventListener('change', (e) => {
@@ -781,20 +784,17 @@ document.addEventListener('change', (e) => {
   } else if (el.id === 'pf-from' && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) { setPf({ from: el.value }); render(); }
 });
 
-// Animaciones (v5.1, más visibles a pedido de Leonardo):
-//  - Al abrir la app (una vez por sesión): una brújula grande en el centro oscila y se encoge hasta el encabezado.
-//  - Al cambiar de pestaña: la aguja del encabezado gira hacia el rumbo del módulo, la vista entra deslizándose y el
-//    ícono de la pestaña da un pequeño salto.
-//  - Al entrar a una vista: las agujas de los velocímetros barren desde cero y las cifras cuentan hasta su valor.
-// Se pueden apagar en Ajustes. Por defecto están encendidas aunque el teléfono tenga «Reducir movimiento».
+// Animaciones (v5.2): agujas y brújula del encabezado con JavaScript sobre atributos SVG (Safari las dibuja bien),
+// pantalla de bienvenida de 3,6 s, tarjetas en cascada, barras que crecen y cifras que cuentan. Se apagan en Ajustes.
 const RUMBO = { inicio: 0, mercados: 45, riesgo: 90, valoracion: 135, utilidades: 135, mispv: 180, taylor: 180, 'informe-pv': 180, portafolio: 225, noticias: 270, ajustes: 315, reporte: 0 };
 const quiet = () => settings.get().anim === 0;
 function motionClass() { document.documentElement.classList.toggle('no-anim', quiet()); }
 motionClass();
 let lastRoute = null, sweepPending = true, enterPending = false;
+const booting = () => document.documentElement.classList.contains('boot');
 function animateRoute(r) {
   const deg = RUMBO[r] != null ? RUMBO[r] : r.startsWith('activo-') ? 45 : 0;
-  document.documentElement.style.setProperty('--rumbo', `${deg}deg`);
+  headCompass(deg, quiet() || !lastRoute);
   if (lastRoute !== r) sweepPending = true;
   if (lastRoute && lastRoute !== r) enterPending = true;
   if (lastRoute && lastRoute !== r && !quiet()) {
@@ -804,59 +804,32 @@ function animateRoute(r) {
   }
   lastRoute = r;
 }
-// Barrido de agujas y conteo de cifras: una vez por vista, cuando ya hay datos (no en cada actualización por minuto).
-function countUp(el, to, ms = 1300) {
-  const t0 = performance.now();
-  const step = (t) => {
-    if (!el.isConnected) return;
-    const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 4);
-    el.textContent = String(Math.round(to * e));
-    if (k < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
 // Entrada de una vista: las tarjetas suben en cascada y las barras crecen desde cero (solo al llegar a la vista).
 function enter() {
-  if (!enterPending || quiet() || document.documentElement.classList.contains('boot')) return;
+  if (!enterPending || quiet() || booting()) return;
   enterPending = false;
-  const cards = [...view.querySelectorAll('.card, .ticker')].slice(0, 9);
-  cards.forEach((el, i) => { el.style.animationDelay = `${i * 70}ms`; el.classList.add('card-in'); });
+  const cards = [...view.querySelectorAll('.card, .ticker, .exec')].slice(0, 10);
+  cards.forEach((el, i) => { el.style.animationDelay = `${i * 75}ms`; el.classList.add('card-in'); });
   view.classList.add('grow');
-  setTimeout(() => { cards.forEach((el) => { el.classList.remove('card-in'); el.style.animationDelay = ''; }); view.classList.remove('grow'); }, 1900);
+  setTimeout(() => { cards.forEach((el) => { el.classList.remove('card-in'); el.style.animationDelay = ''; }); view.classList.remove('grow'); }, 2100);
 }
+// Agujas: barren desde el extremo al entrar a una vista y, después, se mueven solas cuando cambia el valor en vivo.
 function sweep() {
-  if (!sweepPending || quiet() || document.documentElement.classList.contains('boot')) return;
-  const gs = [...view.querySelectorAll('.gauge')].filter((g) => g.querySelector('.ndl'));
-  const ns = [...view.querySelectorAll('.in-v')].filter((b) => /^\d+$/.test(b.textContent.trim()));
-  if (!gs.length && !ns.length) return;
+  if (booting()) return;
+  const first = sweepPending && !quiet();
+  const hasG = view.querySelector('svg.gauge[data-gk] .ndl'), ns = [...view.querySelectorAll('.in-v, .ex-v')].filter((b) => /^\d+$/.test(b.textContent.trim()));
+  if (first && !hasG && !ns.length) return;
+  needles(view, { sweep: first, quiet: quiet() });
+  needles(sheet, { quiet: quiet() });
+  if (!first) return;
   sweepPending = false;
-  gs.forEach((g) => {
-    g.classList.add('sweep');
-    const sc = g.querySelector('.g-score'), v = parseInt(sc && sc.textContent, 10);
-    if (isFinite(v)) countUp(sc, v);
-  });
-  ns.forEach((b) => { countUp(b, parseInt(b.textContent, 10)); b.closest('.inst') && b.closest('.inst').classList.add('sweep'); });
+  ns.forEach((b) => { countUp(b, parseInt(b.textContent, 10), 1400); b.closest('.inst') && b.closest('.inst').classList.add('sweep'); });
 }
 (function boot() {
   let first = true;
   try { first = !sessionStorage.getItem('bm-boot'); sessionStorage.setItem('bm-boot', '1'); } catch (e) { /* sin almacenamiento de sesión */ }
   if (!first || quiet()) return;
-  const root = document.documentElement, src = document.querySelector('.brand .cmp');
-  root.classList.add('boot');
-  const sp = document.createElement('div');
-  sp.className = 'splash'; sp.setAttribute('aria-hidden', 'true');
-  sp.innerHTML = `<div class="sp-c"><span class="sp-w">${src ? src.outerHTML : ''}<i class="sp-ping"></i></span><p class="sp-t">Brújula <span>de Mercado</span></p></div>`;
-  document.body.appendChild(sp);
-  // La aguja da dos vueltas y se asienta; un pulso de luz marca el final; luego la brújula vuela al encabezado.
-  setTimeout(() => {
-    const big = sp.querySelector('svg'), dst = src && src.getBoundingClientRect();
-    if (big && dst && dst.width) {
-      const b = big.getBoundingClientRect();
-      big.style.transform = `translate(${dst.left + dst.width / 2 - (b.left + b.width / 2)}px, ${dst.top + dst.height / 2 - (b.top + b.height / 2)}px) scale(${dst.width / b.width})`;
-    }
-    sp.classList.add('out');
-  }, 1800);
-  setTimeout(() => { sp.remove(); root.classList.remove('boot'); enterPending = true; enter(); sweep(); }, 2600);
+  splash(() => { enterPending = true; sweepPending = true; enter(); sweep(); });
 })();
 function route() {
   const h = (location.hash || '#inicio').slice(1);
@@ -874,7 +847,7 @@ window.addEventListener('hashchange', route);
 if (hasAnyKey()) hydrate();
 route();
 // Bienvenida: una vez a cada usuario nuevo y una vez a quien viene de la v3 (con las novedades).
-if ((settings.get().bienvenida || 0) < 4) { settings.set({ bienvenida: 4 }); openSheet(welcomeSheet(ctx(), hasAnyKey()), null); }
+if ((settings.get().bienvenida || 0) < 5) { settings.set({ bienvenida: 5 }); openSheet(welcomeSheet(ctx(), hasAnyKey()), null); }
 refresh(false, update);
 setInterval(() => {
   if (document.visibilityState === 'visible' && settings.get().autoRefresh) refresh(false, update);

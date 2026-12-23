@@ -22,24 +22,60 @@ const hora = (iso) => { const d = bog(iso); const h = d.getHours(), m = d.getMin
 const ffNum = (x) => String(x).replace(/(\d)\.(\d)/g, '$1,$2').replace(/^-/, '−');
 const fmtUlt = (s, u) => (s ? `${fmt(s[1], Math.abs(s[1]) < 10 ? 1 : 1)}${u === '%' ? ' %' : ''}` : '');
 
+// v5.2: calendario con el dato OBSERVADO frente al esperado y la sorpresa calificada (positiva, negativa o en línea;
+// leve, moderada o fuerte). Arriba, el balance de sorpresas de los últimos 10 días por región.
+const SENT = { positiva: 'Positiva', negativa: 'Negativa', en_linea: 'En línea', arriba: 'Arriba', abajo: 'Abajo' };
+const sTone = (so) => (!so ? 'neu' : so.sentido === 'positiva' ? 'pos' : so.sentido === 'negativa' ? 'neg' : 'neu');
+const MAGW = { leve: 1, moderada: 2, fuerte: 3 };
+function sMeter(e) {
+  const so = e.sorpresa;
+  if (!so) return '';
+  const d = so.pb != null ? so.pb / 12.5 : so.desvio != null && isFinite(so.desvio) ? so.desvio : so.arriba == null ? 0 : so.arriba ? 1 : -1;
+  const x = 50 + (Math.max(-3, Math.min(3, d)) / 3) * 46;
+  const lab = so.sentido === 'en_linea' ? 'En línea' : `${SENT[so.sentido] || so.sentido}${so.magnitud ? ' ' + so.magnitud : ''}`;
+  return `<span class="sp-row t-${sTone(so)}"><span class="sp-m" role="img" aria-label="Sorpresa ${esc(lab)}${so.desvio != null ? `, ${fmt(Math.abs(so.desvio), 1)} desviaciones ${so.desvio >= 0 ? 'por encima' : 'por debajo'} de lo esperado` : ''}"><i style="left:${x.toFixed(1)}%"></i></span><em>${esc(lab)}${so.pb ? ` · ${so.pb > 0 ? '+' : '−'}${Math.abs(so.pb)} pb` : so.desvio != null && so.sentido !== 'en_linea' ? ` · ${fmt(Math.abs(so.desvio), 1)}σ` : ''}</em></span>`;
+}
+function surpSummary(C, reg, hoyK) {
+  const desde = addK(hoyK, -10);
+  const evs = C.eventos.filter((e) => e.sorpresa && dayKey(bog(e.fecha)) >= desde && (reg === 'todas' || e.region === reg));
+  if (!evs.length) return '';
+  const regs = reg === 'todas' ? ['us', 'eu', 'cn', 'co', 'em'] : [reg];
+  const rows = regs.map((r) => {
+    const xs = evs.filter((e) => e.region === r);
+    if (!xs.length) return '';
+    const pos = xs.filter((e) => e.sorpresa.sentido === 'positiva'), neg = xs.filter((e) => e.sorpresa.sentido === 'negativa');
+    const neu = xs.length - pos.length - neg.length;
+    const net = pos.reduce((a, e) => a + (MAGW[e.sorpresa.magnitud] || 1), 0) - neg.reduce((a, e) => a + (MAGW[e.sorpresa.magnitud] || 1), 0);
+    const w = (n) => ((100 * n) / xs.length).toFixed(1);
+    return `<li><span class="ss-n">${esc(REG[r])}</span><span class="ss-b" role="img" aria-label="${esc(REG[r])}: ${pos.length} positivas, ${neu} en línea, ${neg.length} negativas"><i class="p" style="width:${w(pos.length)}%"></i><i class="z" style="width:${w(neu)}%"></i><i class="n" style="width:${w(neg.length)}%"></i></span><span class="ss-c">${pos.length}·${neu}·${neg.length}</span><b class="t-${net > 0 ? 'pos' : net < 0 ? 'neg' : 'neu'}">${net > 0 ? '+' : net < 0 ? '−' : ''}${Math.abs(net)}</b></li>`;
+  }).join('');
+  return `<section class="ss"><div class="ss-h"><b>Sorpresas de los últimos 10 días</b><small><i class="p"></i>positivas <i class="z"></i>en línea <i class="n"></i>negativas · neto ponderado</small></div><ul>${rows}</ul></section>`;
+}
 export function calendarCard(c, reg) {
   const C = c.D.cal;
   if (!C) return `<p class="muted">${c.D.status.cal && c.D.status.cal.state === 'error' ? 'No se pudo cargar el calendario: ' + esc(c.D.status.cal.msg) : 'Cargando el calendario…'}</p>`;
   const hoyK = dayKey(bog(new Date().toISOString()));
-  const evs = C.eventos.map((e, i) => ({ ...e, i, k: dayKey(bog(e.fecha)) }))
-    .filter((e) => (reg === 'todas' || e.region === reg) && e.k >= addK(hoyK, -2));
+  const vista = c.S.calVista === 'res' ? 'res' : 'prox';
+  const all = C.eventos.map((e, i) => ({ ...e, i, k: dayKey(bog(e.fecha)) })).filter((e) => reg === 'todas' || e.region === reg);
+  // Próximos: desde ayer en adelante (lo de hoy con su dato si ya salió). Resultados: los publicados de los últimos 10 días.
+  const evs = vista === 'res' ? all.filter((e) => e.observado && e.k >= addK(hoyK, -10) && e.k <= hoyK).sort((a, b) => b.fecha.localeCompare(a.fecha))
+    : all.filter((e) => e.k >= addK(hoyK, -1));
   const days = [...new Set(evs.map((e) => e.k))];
   const R = [['todas', 'Todas'], ['us', 'EE.UU.'], ['eu', 'Zona euro'], ['cn', 'China'], ['co', 'Colombia'], ['em', 'EM']];
-  const list = reg === 'em' ? emBlock(c) : days.length ? days.map((k) => `<h3 class="cal-d${k < hoyK ? ' past' : ''}">${esc(dayName(k))}</h3><ul class="cal">${evs.filter((e) => e.k === k).map((e) => {
+  const row = (e, k) => {
     const s = e.serie && C.series[e.serie];
-    const right = e.pronostico || e.anterior ? `${e.pronostico ? `<span>Esp. <b>${esc(ffNum(e.pronostico))}</b></span>` : ''}${e.anterior ? `<span>Ant. ${esc(ffNum(e.anterior))}</span>` : ''}`
-      : s && e.ultimo ? `<span>Último <b>${esc(fmtUlt(e.ultimo, s.unidad))}</b></span><span>${esc(perTxt(e.ultimo[0]))}</span>` : '';
-    return `<li class="${k < hoyK ? 'past' : ''}"><button type="button" class="cal-e" data-act="cal-ev" data-v="${e.i}"${s ? '' : ' data-noser="1"'}>
-<span class="cal-t">${esc(hora(e.fecha))}</span><span class="cal-n"><b>${esc(e.titulo)}</b><small><i class="cal-r r-${e.region}">${esc(REG[e.region] || e.region)}</i>${e.impacto === 'alto' ? '<i class="cal-imp" title="Impacto alto">●</i>' : ''}${s ? ' · ver serie' : ''}</small></span>
+    const right = e.observado ? `<span><b class="cal-o">${esc(ffNum(e.observado))}</b></span>${e.pronostico ? `<span>Esp. ${esc(ffNum(e.pronostico))}</span>` : ''}`
+      : e.pronostico || e.anterior ? `${e.pronostico ? `<span>Esp. <b>${esc(ffNum(e.pronostico))}</b></span>` : ''}${e.anterior ? `<span>Ant. ${esc(ffNum(e.anterior))}</span>` : ''}`
+        : s && e.ultimo ? `<span>Último <b>${esc(fmtUlt(e.ultimo, s.unidad))}</b></span><span>${esc(perTxt(e.ultimo[0]))}</span>` : '';
+    return `<li class="${k < hoyK && vista === 'prox' ? 'past' : ''}${e.observado ? ' obs' : ''}"><button type="button" class="cal-e" data-act="cal-ev" data-v="${e.i}"${s ? '' : ' data-noser="1"'}>
+<span class="cal-t">${esc(hora(e.fecha))}</span><span class="cal-n"><b>${esc(e.titulo)}</b><small><i class="cal-r r-${e.region}">${esc(REG[e.region] || e.region)}</i>${e.impacto === 'alto' ? '<i class="cal-imp" title="Impacto alto">●</i>' : ''}${s ? ' · serie' : ''}</small>${sMeter(e)}</span>
 <span class="cal-v">${right}</span></button></li>`;
-  }).join('')}</ul>`).join('') : '<p class="muted">No hay publicaciones de estos indicadores en los próximos días.</p>';
+  };
+  const list = reg === 'em' && !all.length ? emBlock(c) : days.length ? days.map((k) => `<h3 class="cal-d${k < hoyK && vista === 'prox' ? ' past' : ''}">${esc(dayName(k))}</h3><ul class="cal">${evs.filter((e) => e.k === k).map((e) => row(e, k)).join('')}</ul>`).join('')
+    : `<p class="muted">${vista === 'res' ? 'No hay datos publicados con sorpresa en los últimos 10 días para esta región.' : 'No hay publicaciones de estos indicadores en los próximos días.'}</p>`;
   return `${seg('cal-reg', R, reg, 'Región del calendario')}
-${list}`;
+<div class="cal-tg">${seg('cal-vista', [['prox', 'Próximos'], ['res', 'Resultados']], vista, 'Vista del calendario')}</div>
+${surpSummary(C, reg, hoyK)}${list}${reg === 'em' && all.length ? emBlock(c) : ''}`;
 }
 const addK = (k, n) => { const d = new Date(k + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
 const perTxt = (p) => (/^\d{4}-\d{2}$/.test(p) ? `${MES[+p.slice(5) - 1]} ${p.slice(0, 4)}` : /^\d{4}-Q\d$/.test(p) ? `T${p.slice(6)} ${p.slice(0, 4)}` : p);
@@ -53,11 +89,21 @@ ${t ? `<button type="button" class="btn sm ghost" data-act="cal-ser" data-v="tas
   }).join('');
   return `<p class="note">No hay un calendario público gratuito para Emergentes sin China. Estas son sus tasas de política e inflación más recientes (BIS).</p><ul class="cal em">${rows}</ul>`;
 }
+function sorpNote(ev) {
+  const so = ev.sorpresa;
+  if (!so) return '';
+  if (so.sentido === 'en_linea') return 'El dato salió en línea con lo que esperaba el mercado.';
+  const lado = so.arriba ? 'por encima' : 'por debajo';
+  const mag = so.pb ? ` (${Math.abs(so.pb)} pb: ${so.magnitud})` : so.desvio != null ? ` (${fmt(Math.abs(so.desvio), 1)} desviaciones estándar de sus sorpresas históricas: ${so.magnitud})` : '';
+  const que = so.sentido === 'positiva' ? 'una sorpresa positiva para la economía y los mercados' : so.sentido === 'negativa' ? 'una sorpresa negativa para la economía y los mercados' : 'una sorpresa sin un sentido claro';
+  return `Salió ${lado} de lo esperado${mag}: ${que}.`;
+}
 export function seriesSheet(c, key, ev) {
   const C = c.D.cal, s = C && C.series[key];
   const head = ev ? `<h2>${esc(ev.titulo)}</h2><p class="note pre">${esc(REG[ev.region] || '')} · ${esc(dayName(dayKey(bog(ev.fecha))))}, ${esc(hora(ev.fecha))} · fuente del calendario: ${esc(ev.fuente)}</p>
-${ev.pronostico || ev.anterior ? `<dl class="pf-kpi">${ev.pronostico ? `<div><dt>Esperado</dt><dd>${esc(ffNum(ev.pronostico))}</dd></div>` : ''}${ev.anterior ? `<div><dt>Anterior</dt><dd>${esc(ffNum(ev.anterior))}</dd></div>` : ''}</dl>` : ''}` : '';
-  if (!s) return `${head}<p class="muted">No hay una serie pública gratuita para este dato.</p>`;
+${ev.observado || ev.pronostico || ev.anterior ? `<dl class="pf-kpi">${ev.observado ? `<div><dt>Observado</dt><dd class="t-${sTone(ev.sorpresa)}">${esc(ffNum(ev.observado))}</dd></div>` : ''}${ev.pronostico ? `<div><dt>Esperado</dt><dd>${esc(ffNum(ev.pronostico))}</dd></div>` : ''}${ev.anterior ? `<div><dt>Anterior</dt><dd>${esc(ffNum(ev.anterior))}</dd></div>` : ''}</dl>` : ''}
+${ev.sorpresa ? `<div class="sp-big">${sMeter(ev)}<p class="note pre">${esc(sorpNote(ev))}</p></div>` : ''}` : '';
+  if (!s) return `${head}${ev && ev.observado ? '' : '<p class="muted">No hay una serie pública gratuita para este dato.</p>'}`;
   const last = s.datos[s.datos.length - 1], prev = s.datos[s.datos.length - 2];
   return `${head}<h3 class="pf-h3">${esc(s.nombre)}</h3>
 <p class="note pre">Último: <b>${fmt(last[1], 2)}${s.unidad === '%' ? ' %' : ''}</b> (${esc(perTxt(last[0]))})${prev ? ` · anterior ${fmt(prev[1], 2)}${s.unidad === '%' ? ' %' : ''} (${esc(perTxt(prev[0]))})` : ''}. Fuente: ${esc(s.fuente)}.</p>
@@ -106,6 +152,7 @@ export function wirpSeries(c, k) {
 // Notas de método de Mercados (van en la «i» del título).
 export function calNote(c) {
   const C = c.D.cal;
-  return `<p>Inflación, empleo, PIB, PMI y decisiones de tasas, en hora de Bogotá. Toca un dato para ver su serie.</p>${C && C.nota ? `<p>${esc(C.nota)}</p>` : ''}`;
+  return `<p>Inflación, empleo, PIB, PMI, consumo, confianza y decisiones de tasas, en hora de Bogotá. <b>Próximos</b>: lo que viene, con el dato esperado. <b>Resultados</b>: lo publicado en los últimos 10 días, con el dato observado frente al esperado.</p>
+<p><b>Sorpresa.</b> Positiva o negativa según lo que significa para la economía y los mercados (una inflación o un desempleo por encima de lo esperado es negativa; un PMI, un empleo o unas ventas por encima, positiva). Tamaño según cuántas desviaciones estándar de sus sorpresas históricas se alejó del consenso: leve (menos de 0,75), moderada (hasta 1,75) o fuerte; en las decisiones de tasas, según los puntos básicos de diferencia (hasta 10 leve, hasta 25 moderada, más fuerte). La barra muestra el dato frente al consenso (centro): a la derecha, por encima; a la izquierda, por debajo. Neto ponderado: leve 1, moderada 2, fuerte 3.</p>${C && C.nota ? `<p>${esc(C.nota)}</p>` : ''}`;
 }
 export const WIRP_NOTE = '<p>Lo que descuenta el mercado para la tasa de política de cada región. Cambio frente a la tasa de referencia de hoy: positivo = alzas, negativo = recortes.</p><p>El gráfico del cambio esperado a 12 meses acumula un dato por día desde el 1-dic-2026.</p>';
