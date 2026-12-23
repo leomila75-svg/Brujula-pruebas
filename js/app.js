@@ -68,7 +68,7 @@ function ctx() {
       // Regiones: impulsores globales; la frase de la Brújula es la de la región elegida.
       return (L = withAI({ ...lecturaGlobal(DL, S, { ...globalX(), hz, ro }, scope === 'global' ? null : { I, V, hz, scope }), ro }, ai));
     },
-    ui: { scope, hz, cls: S.cls || 'todos', per: S.per || '1D', lecOpen: ui.lecOpen },
+    ui: { scope, hz, cls: S.cls || 'todos', per: S.per || '1D', lecOpen: ui.lecOpen, wch: ui.wch },
     q: (id) => memo[id] || (memo[id] = quote(DL, S, id)),
     hist: (it) => retSeries(DL, it)
   };
@@ -402,6 +402,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'rep-print') { document.documentElement.classList.add('printing'); setTimeout(() => { window.print(); }, 300); }
   else if (act === 'cal-reg') { settings.set({ calReg: v }); render(); }
   else if (act === 'cal-vista') { settings.set({ calVista: v }); render(); }
+  else if (act === 'wch') { ui.wch = v; render(); }
   else if (act === 'wirp-h') { settings.set({ wirpH: v }); render(); }
   else if (act === 'cal-ev') { const c = ctx(), ev = c.D.cal && c.D.cal.eventos[+v]; if (ev) openSheet(seriesSheet(c, ev.serie, ev), null, c); }
   else if (act === 'cal-ser') { const c = ctx(); openSheet(seriesSheet(c, v, null), null, c); }

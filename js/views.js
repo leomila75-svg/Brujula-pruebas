@@ -902,11 +902,65 @@ function watchItems(c) {
   return out.slice(0, 4);
 }
 const ffN = (t) => String(t).replace(/(\d)\.(\d)/g, '$1,$2').replace(/%$/, ' %');
+// ---------- Publicación especial de los viernes (v5.2, pedido de Leonardo el 23-dic-2026) ----------
+// Desde el cierre de Nueva York del viernes (o desde la mañana si ese viernes la bolsa está cerrada) hasta el domingo,
+// «Para vigilar» muestra la semana que viene: lo clave en una línea, los datos más importantes día por día, los
+// festivos de las bolsas y los resultados de las mayores empresas. Cualquier otro día se ve con «Próxima semana».
+const REGN = { us: 'EE.UU.', eu: 'Zona euro', cn: 'China', co: 'Colombia', em: 'EM' };
+const CATW = { tasas: 5, inflacion: 4, empleo: 4, pib: 3, discurso: 2, pmi: 2, consumo: 2, confianza: 1, produccion: 1, comercio: 0.5, otros: 0.5 };
+const REGW = { global: { us: 2, co: 1.5, eu: 1, cn: 1, em: 0.6 }, colombia: { co: 3, us: 1.5 } };
+const nyNow = () => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { wd: p.weekday, h: +p.hour % 24, k: `${p.year}-${p.month}-${p.day}` };
+};
+function fridaySpecial(c) {
+  const n = nyNow();
+  if (n.wd === 'Sat' || n.wd === 'Sun') return true;
+  if (n.wd !== 'Fri') return false;
+  const C = c.D.cal, cerrado = C && C.festivos && C.festivos.some((f) => f.region === 'us' && f.fecha === n.k);
+  return cerrado || n.h >= 16;
+}
+const kAdd = (k, n) => { const d = new Date(`${k}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dLab = (k, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(`${k}T12:00:00Z`).toLocaleDateString('es-CO', { ...o, timeZone: 'UTC' }).replace('.', '');
+function nextWeek() {
+  const hoy = bogDay(new Date().toISOString()), dow = new Date(`${hoy}T12:00:00Z`).getUTCDay();
+  const mon = kAdd(hoy, ((8 - dow) % 7) || 7);
+  return { mon, fri: kAdd(mon, 4) };
+}
+function weekPreview(c) {
+  const C = c.D.cal, sc = c.ui.scope, regs = WREG[sc] || WREG.global, rw = REGW[sc] || {};
+  const { mon, fri } = nextWeek();
+  const evs = (C.eventos || []).map((e) => ({ ...e, k: bogDay(e.fecha) })).filter((e) => regs.includes(e.region) && e.k >= mon && e.k <= fri)
+    .map((e) => ({ ...e, sc: (e.impacto === 'alto' ? 3 : 1) + (CATW[e.categoria] || 0.5) + (rw[e.region] || 1) }));
+  const top = [...evs].sort((a, b) => b.sc - a.sc || a.fecha.localeCompare(b.fecha)).slice(0, 7);
+  const days = [...new Set(top.map((e) => e.k))].sort();
+  const fest = (C.festivos || []).filter((f) => regs.includes(f.region) && f.fecha >= mon && f.fecha <= fri);
+  const res = (C.resultados || []).filter((r) => regs.includes(r.region) && r.fecha >= mon && r.fecha <= fri).sort((a, b) => (b.cap || 0) - (a.cap || 0)).slice(0, 5)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const key = [...top].slice(0, 3).map((e) => `${e.titulo}${/·/.test(e.titulo) ? '' : ` de ${REGN[e.region] === 'EM' ? 'emergentes' : REGN[e.region]}`} (${dLab(e.k, { weekday: 'long' })})`);
+  const usF = fest.filter((f) => f.region === 'us');
+  const corta = usF.length ? `Semana corta en EE.UU.: Nueva York cierra el ${usF.map((f) => `${dLab(f.fecha, { weekday: 'long', day: 'numeric' })} (${f.nombre})`).join(' y el ')}. ` : '';
+  const clave = key.length ? `${corta}Lo más importante: ${key.length > 1 ? key.slice(0, -1).join(', ') + ' y ' + key[key.length - 1] : key[0]}.` : `${corta}No hay datos de alto impacto en el calendario de esa semana.`;
+  const row = (e) => `<li><span class="wch-w">${esc(bogHour(e.fecha))}</span><span class="wch-t"><i class="cal-r r-${e.region}">${esc(REGN[e.region])}</i> ${esc(e.titulo)}${e.pronostico ? ` · esperado ${esc(ffN(e.pronostico))}` : ''}${e.anterior ? ` (anterior ${esc(ffN(e.anterior))})` : ''}${e.impacto === 'alto' ? ' <b class="wk-hi" title="Impacto alto">●</b>' : ''}</span></li>`;
+  const groups = days.map((k) => `<h3 class="wk-d">${esc(dLab(k, { weekday: 'long', day: 'numeric', month: 'short' }))}</h3><ul class="wch-l">${top.filter((e) => e.k === k).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(row).join('')}</ul>`).join('');
+  const extra = [
+    fest.length ? `<p class="wk-x"><b>Bolsas cerradas</b> ${[...new Set(fest.map((f) => f.fecha))].sort().map((k) => `${esc(dLab(k))}: ${esc([...new Set(fest.filter((f) => f.fecha === k).map((f) => f.mercado.replace(/^Bolsa de /, '').replace(/^Bolsa /, '')))].join(', '))}`).join(' · ')}</p>` : '',
+    res.length ? `<p class="wk-x"><b>Resultados</b> ${res.map((r) => `${esc(r.n)} (${esc(dLab(r.fecha, { weekday: 'short' }))})`).join(' · ')}</p>` : '',
+  ].join('');
+  return `<p class="wk-h"><b>La semana que viene</b><small>${esc(dLab(mon, { day: 'numeric', month: 'short' }))} – ${esc(dLab(fri, { day: 'numeric', month: 'short' }))} · ${esc(scopeName(sc))}</small></p>
+<p class="wk-k">${esc(clave)}</p>${groups}${extra}`;
+}
 export function watchCard(c) {
-  const W = watchItems(c);
-  if (!W.length) return '';
-  return `<section class="card wch" aria-labelledby="h-wch"><div class="card-h"><h2 id="h-wch" class="h-icon">${I.alert}Para vigilar</h2><button type="button" class="link sm" data-act="mk" data-v="calendario" data-go="mercados">Calendario${I.chev}</button></div>
-<ul class="wch-l">${W.map((w) => `<li class="t-${w.tone}"><span class="wch-w">${esc(w.when)}</span><span class="wch-t">${esc(w.txt)}${w.tag ? ` <b class="wch-s t-${w.tone}">${esc(w.tag)}</b>` : ''}</span></li>`).join('')}</ul></section>`;
+  const C = c.D.cal, auto = fridaySpecial(c);
+  const mode = c.ui.wch || (auto ? 'semana' : 'hoy');
+  const W = mode === 'hoy' ? watchItems(c) : [];
+  if (mode === 'hoy' && !W.length && !C) return '';
+  const seg = C ? `<div class="seg sm wch-sg" role="group" aria-label="Qué vigilar">${[['hoy', 'Hoy y mañana'], ['semana', 'Próxima semana']].map(([v, t]) => `<button type="button" data-act="wch" data-v="${v}" aria-pressed="${v === mode}">${t}</button>`).join('')}</div>` : '';
+  const body = mode === 'semana' && C ? weekPreview(c)
+    : W.length ? `<ul class="wch-l">${W.map((w) => `<li class="t-${w.tone}"><span class="wch-w">${esc(w.when)}</span><span class="wch-t">${esc(w.txt)}${w.tag ? ` <b class="wch-s t-${w.tone}">${esc(w.tag)}</b>` : ''}</span></li>`).join('')}</ul>`
+      : '<p class="muted">Sin datos de alto impacto hoy ni mañana para esta región.</p>';
+  return `<section class="card wch${mode === 'semana' ? ' wk' : ''}" aria-labelledby="h-wch"><div class="card-h"><h2 id="h-wch" class="h-icon">${I.alert}Para vigilar${mode === 'semana' && auto ? '<span class="wk-tag">Especial del viernes</span>' : ''}</h2><button type="button" class="link sm" data-act="mk" data-v="calendario" data-go="mercados">Calendario${I.chev}</button></div>
+${seg}${body}</section>`;
 }
 export function alertStrip(c) {
   const A = c.D.alr;

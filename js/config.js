@@ -2,7 +2,7 @@
 // Fuentes: fred (FRED, cierres diarios), fh (Finnhub, cotización en vivo de ETF de EE.UU.),
 // td (Twelve Data: cotización en vivo de divisas/cripto e historia diaria de ETF), trm (datos.gov.co).
 
-export const VERSION = '5.2.0-p16';
+export const VERSION = '5.2.0-p17';
 
 // Datos de Valoración (P/U adelantado, bonos 10A y monedas por región) que arma cada día un proceso automático
 // en GitHub (repositorio público leomila75-svg/brujula-datos). No usa claves ni créditos de Netlify.
