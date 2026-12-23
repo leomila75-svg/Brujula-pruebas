@@ -3,7 +3,7 @@
 // Inspirado en Robinhood (impacto en tu portafolio), Empower y Wealthfront (probabilidad de éxito y escenarios),
 // Morningstar X-Ray y Portfolio Risk Score, Fintual (metas) y AFP Habitat / Tyba (beneficio tributario).
 import { esc, fmt, fmtSigned } from './util.js';
-import { PV, mixStats, goalSim } from './mispv-motor.js';
+import { PV, mixStats, goalSim, dEff } from './mispv-motor.js';
 import * as P from './portafolio.js';
 
 const pct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : `${fmt(x * 100, d)} %`);
@@ -20,11 +20,13 @@ export function pvHoy(c, M) {
   if (!M) return null;
   const q = (id) => { const x = c.q(id); return x && x.chg != null && isFinite(x.chg) ? x.chg : null; };
   const spy = q('spy'), ezu = q('ezu'), mchi = q('mchi'), emxc = q('emxc'), colo = q('colo'), cop = q('usdcop'), btc = q('btc');
-  const dUs = q('dgs10'), dTes = q('tes10');
+  const dUs = q('dgs10'), dTes = q('tes10'), dTes1 = q('tes1'), dTes5 = q('tes5');
   if (spy == null && cop == null && colo == null) return null;
   const z = (x) => (x == null ? 0 : x / 100);
   const coRv = z(colo) + z(cop);                       // COLO está en dólares: en pesos, más el movimiento del dólar
   const rUs = dUs == null ? 0 : -8.5 * dUs / 100, rTes = dTes == null ? 0 : -6.5 * dTes / 100;
+  // v5.3: TES por plazo (duración modificada aproximada: 1 año 0,95; 5 años 4,2); sin dato del día, el del TES a 10 años.
+  const rTes5 = dTes5 != null ? -4.2 * dTes5 / 100 : rTes * 4.2 / 6.5, rTes1 = dTes1 != null ? -0.95 * dTes1 / 100 : rTes * 0.95 / 6.5;
   const K = P.BLOCKS, ix = (k) => K.indexOf(k);
   const acc = Object.fromEntries(Object.keys(DRV).map((k) => [k, 0]));
   PV.forEach((p, i) => {
@@ -37,10 +39,11 @@ export function pvHoy(c, M) {
     } else if (p.kind === 'co') {
       acc.accCo += s * w('co_rv') * (p.beta || 1) * coRv;
     } else {
-      acc.accExt += s * (w('us_rv') * z(spy) + w('eu_rv') * z(ezu ?? spy) + w('cn_rv') * z(mchi ?? spy) + w('em_rv') * z(emxc ?? spy));
+      acc.accExt += s * (w('us_rv') * z(spy) + w('eu_rv') * z(ezu ?? spy) + w('cn_rv') * z(mchi ?? spy) + (w('as_rv') + w('la_rv') + w('ot_rv')) * z(emxc ?? spy));
       acc.accCo += s * w('co_rv') * coRv;
       acc.rfExt += s * (w('us_rf') + w('eu_rf') + w('cn_rf') + w('em_rf')) * (p.g || 0) * rUs;
-      acc.rfCo += s * w('co_rf') * (p.d || 0) * rTes;
+      const dd = c.D && c.D.ret ? dEff(c.D.ret, p) : (p.d || 0), tk = p.tesK || 'co_rf';
+      acc.rfCo += s * w(tk) * dd * (tk === 'co_rf1' ? rTes1 : tk === 'co_rf5' ? rTes5 : rTes);
     }
     acc.usd += s * (p.descob || 0) / 100 * z(cop);
   });

@@ -33,13 +33,24 @@ export function decodeVal(j) {
   if (!j || !j.regiones) return null;
   const meta = (c) => (c ? { nombre: c.nombre, sentido: c.sentido, unidad: c.unidad, fuente: c.fuente, nota: c.nota, ultimo: c.ultimo, n_obs: c.n_obs, obs: c.obs, en_construccion: !!c.en_construccion, detalle: c.detalle } : null);
   const R = {};
-  for (const [r, x] of Object.entries(j.regiones)) {
+  // v5.3: Latinoamérica y Asia sin China vienen aparte («regiones_em») para no cambiar la app publicada.
+  for (const [r, x] of Object.entries({ ...j.regiones, ...(j.regiones_em || {}) })) {
     R[r] = { nombre: x.nombre, rv: decSerie(x.rv), bono: decSerie(x.bono), fxn: decSerie(x.fx && x.fx.nominal), fxr: decSerie(x.fx && x.fx.real),
       meta: { rv: meta(x.rv), bono: meta(x.bono), fxn: meta(x.fx && x.fx.nominal), fxr: meta(x.fx && x.fx.real) } };
   }
   const extra = {};
-  for (const [k, c] of Object.entries(j.extra || {})) extra[k] = decSerie(c);
-  return { generado: j.generado, pesos: j.pesos_global || {}, pesosNota: j.pesos_global_nota || '', pesosEmx: j.pesos_emx || {}, R, extra };
+  for (const [k, c] of Object.entries(j.extra || {})) if (c && c.dd) extra[k] = decSerie(c);
+  // v5.3: curva de TES (1, 5 y 10 años), tasas reales (UVR), inflación implícita y pendiente 10 − 1 años.
+  const T = { tes: {}, uvr: {}, be: {}, meta: {} };
+  const X = j.extra || {};
+  for (const [pl, c] of Object.entries(X.tes || {})) { T.tes[pl] = decSerie(c); T.meta['tes' + pl] = meta(c); }
+  for (const [pl, c] of Object.entries(X.tes_uvr || {})) { T.uvr[pl] = decSerie(c); T.meta['uvr' + pl] = meta(c); }
+  for (const [pl, c] of Object.entries(X.inflacion_implicita || {})) { T.be[pl] = decSerie(c); T.meta['be' + pl] = meta(c); }
+  if (T.tes['10'] && T.tes['1']) {
+    const m1 = new Map(T.tes['1']);
+    T.slope = T.tes['10'].filter(([d]) => m1.has(d)).map(([d, v]) => [d, +(v - m1.get(d)).toFixed(3)]);
+  }
+  return { generado: j.generado, pesos: j.pesos_global || {}, pesosNota: j.pesos_global_nota || '', pesosEmx: j.pesos_emx || {}, R, extra, T };
 }
 async function loadVal(force, onUpdate) {
   if (!force && D.val && cache.fresh('val', TTL.val)) return;

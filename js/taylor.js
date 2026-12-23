@@ -29,8 +29,12 @@ export const TM = {
   descob: { lo: 0, hi: 0.30, bench: 0.15, actual: 0.18 }, limTE: 0.03, limVol: 0.08, horizonte: '5 años o más',
   estrategia: 'segundo semestre de 2026', comite: '2027-01-20', informe: '2027-01-15'
 };
-const ACINT = [['us_rv', 0.7], ['eu_rv', 0.15], ['em_rv', 0.15]];
+// Acciones internacionales: 70 % EE.UU., 15 % zona euro y 15 % emergentes sin China (repartido en sus tres bloques).
+const acint = (RT) => [['us_rv', 0.7], ['eu_rv', 0.15], ...Object.entries(P.emSplit(RT)).map(([k, x]) => [k, 0.15 * x])];
+// v5.3: renta fija Colombia = TES a 5 años (duración parecida a la de antes: 0,6 veces el TES a 10 años sobre el IBR).
+// Sin la serie de 5 años, se usa la aproximación anterior.
 const D_RFCO = 0.6, G_RFINT = 0.6;
+const hasT5 = (RT) => !!(RT.blocks.co_rf5 && RT.blocks.co_rf5.miss < RT.n * 0.2);
 const hOf = (w, descob) => { const ext = w[2] + w[4]; return ext > 0 ? Math.max(0, Math.min(1, 1 - descob / ext)) : 1; };
 
 // Retornos diarios (logarítmicos, en pesos) de las 5 clases con la cobertura h.
@@ -39,14 +43,14 @@ function classReturns(RT, h) {
   const key = `${RT.fin}|${RT.n}|${h.toFixed(4)}`;
   if (memoR.has(key)) return memoR.get(key);
   const R = P.baseReturns(RT, 'COP', h), n = RT.n, B = RT.blocks;
-  const ibr = B.co_caja.r, effr = B.usd_caja.r, tes = B.co_rf.r, ust = B.us_rf.r, cop = RT.usdcop;
-  const liq = new Float64Array(n), rfco = new Float64Array(n), rfint = new Float64Array(n), acint = new Float64Array(n);
+  const ibr = B.co_caja.r, effr = B.usd_caja.r, tes = B.co_rf.r, ust = B.us_rf.r, cop = RT.usdcop, t5 = hasT5(RT) ? B.co_rf5.r : null;
+  const liq = new Float64Array(n), rfco = new Float64Array(n), rfint = new Float64Array(n), ai = new Float64Array(n), AI = acint(RT);
   for (let i = 0; i < n; i++) {
-    liq[i] = ibr[i]; rfco[i] = ibr[i] + D_RFCO * (tes[i] - ibr[i]);
+    liq[i] = ibr[i]; rfco[i] = t5 ? t5[i] : ibr[i] + D_RFCO * (tes[i] - ibr[i]);
     rfint[i] = effr[i] + G_RFINT * (ust[i] - effr[i]) + (1 - h) * cop[i] + h * (ibr[i] - effr[i]);
-    acint[i] = Math.log(ACINT.reduce((a, [k, w]) => a + w * Math.exp(R[k][i]), 0));
+    ai[i] = Math.log(AI.reduce((a, [k, w]) => a + w * Math.exp(R[k][i]), 0));
   }
-  const out = [liq, rfco, rfint, R.co_rv, acint];
+  const out = [liq, rfco, rfint, R.co_rv, ai];
   if (memoR.size > 20) memoR.clear();
   memoR.set(key, out);
   return out;
@@ -88,7 +92,7 @@ export function tmModel(D) {
   const S = weeks.map((a, i) => weeks.map((b, j) => { let s = 0; for (let k = 0; k < W; k++) s += (a[k] - mean[i]) * (b[k] - mean[j]); return s / (W - 1) * 52; }));
   const rf = P.riskFree(RT, 'COP').cop, v = P.valuationMu(D, RT, 'COP', h), bi = (k) => P.BLOCKS.indexOf(k);
   const vm = (k, prem) => (v[bi(k)] != null ? v[bi(k)] : rf + prem);
-  const mu = [rf, rf + D_RFCO * (vm('co_rf', 0.01) - rf), vm('us_rf', 0.005), vm('co_rv', 0.05), ACINT.reduce((a, [k, w]) => a + w * vm(k, 0.05), 0)];
+  const mu = [rf, hasT5(RT) ? vm('co_rf5', 0.01) : rf + D_RFCO * (vm('co_rf', 0.01) - rf), vm('us_rf', 0.005), vm('co_rv', 0.05), acint(RT).reduce((a, [k, w]) => a + w * vm(k, 0.05), 0)];
   // Desempeño desde el inicio del portafolio: actual (táctico) y benchmark, cada uno con su cobertura.
   const ia = firstIdx(RT, TM.inicio);
   const rp = simPath(RT, TM.actual, TM.descob.actual, ia, i1), rb = simPath(RT, TM.bench, TM.descob.bench, ia, i1);
@@ -97,7 +101,7 @@ export function tmModel(D) {
   memoM = { key, M };
   return M;
 }
-const blocksOf = (w) => { const W = P.BLOCKS.map(() => 0), bi = (k) => P.BLOCKS.indexOf(k); W[bi('co_caja')] = w[0]; W[bi('co_rf')] = w[1]; W[bi('us_rf')] = w[2]; W[bi('co_rv')] = w[3]; ACINT.forEach(([k, x]) => { W[bi(k)] += w[4] * x; }); return W; };
+const blocksOf = (w, RT) => { const W = P.BLOCKS.map(() => 0), bi = (k) => P.BLOCKS.indexOf(k); W[bi('co_caja')] = w[0]; W[bi(hasT5(RT) ? 'co_rf5' : 'co_rf')] = w[1]; W[bi('us_rf')] = w[2]; W[bi('co_rv')] = w[3]; acint(RT).forEach(([k, x]) => { W[bi(k)] += w[4] * x; }); return W; };
 const qf = (S, w) => w.reduce((a, x, i) => a + w.reduce((b, y, j) => b + x * y * S[i][j], 0), 0);
 // Indicadores de una mezcla (pesos por clase y descobertura): riesgo absoluto y relativo, rentabilidad esperada,
 // cumplimiento de límites y peor caída en estrés.
@@ -107,7 +111,7 @@ export function tmStats(M, w, descob = TM.descob.actual) {
   const mu = w.reduce((a, x, i) => a + x * M.mu[i], 0), mub = TM.bench.reduce((a, x, i) => a + x * M.mu[i], 0);
   const out = TM_CLASSES.map((c, i) => (w[i] < c.lo - 1e-6 ? -1 : w[i] > c.hi + 1e-6 ? 1 : 0));
   const dOut = descob < TM.descob.lo - 1e-6 ? -1 : descob > TM.descob.hi + 1e-6 ? 1 : 0;
-  const st = P.stress(M.RT, blocksOf(w), hOf(w, descob), 'COP'), worst = st.reduce((m, e) => (m == null || e.tot < m.tot ? e : m), null);
+  const st = P.stress(M.RT, blocksOf(w, M.RT), hOf(w, descob), 'COP'), worst = st.reduce((m, e) => (m == null || e.tot < m.tot ? e : m), null);
   const fails = out.filter((x) => x).length + (dOut ? 1 : 0) + (te > TM.limTE ? 1 : 0) + (vol > TM.limVol ? 1 : 0);
   const near = TM_CLASSES.filter((c, i) => !out[i] && (w[i] - c.lo < 0.02 || c.hi - w[i] < 0.02)).length;
   return { vol, te, mu, act: mu - mub, step: P.srriStep(vol), out, dOut, worst, fails, near };
@@ -173,7 +177,7 @@ export function tmState(S) {
 }
 const METHOD = `<p><b>Demostración.</b> Mi Taylor Made muestra cómo vería un cliente su portafolio a la medida dentro del Fondo Voluntario de Pensión. El cliente, su saldo, su política, sus límites, su benchmark y sus posiciones son inventados.</p>
 <p><b>Qué es Taylor Made.</b> Un portafolio independiente con política de inversión propia: perfil y objetivos, límites mínimos y máximos por clase de activo, benchmark propio, composición estratégica que se define cada semestre y posiciones tácticas dentro de los límites. Se controla el riesgo absoluto (no salirse del perfil) y el relativo (no alejarse del benchmark).</p>
-<p><b>Cómo se calcula.</b> Cada clase con los bloques de la app, en pesos: liquidez al IBR; renta fija Colombia al IBR más 0,6 veces el movimiento del TES a 10 años; renta fija internacional a la tasa de fondos federales más 0,6 veces el movimiento del Tesoro a 10 años, cubierta salvo la descobertura; acciones Colombia al MSCI Colombia; acciones internacionales 70 % EE.UU., 15 % zona euro y 15 % emergentes sin China. Rebalanceo mensual. Riesgo: volatilidad anual con retornos semanales de 5 años (escala SRRI). Tracking error: volatilidad de la diferencia con el benchmark. Rentabilidad esperada: la de Valoración por clase. Peor caída: el peor episodio histórico de estrés con la composición de hoy.</p>
+<p><b>Cómo se calcula.</b> Cada clase con los bloques de la app, en pesos: liquidez al IBR; renta fija Colombia al TES a 5 años de la curva cero cupón del Banco de la República; renta fija internacional a la tasa de fondos federales más 0,6 veces el movimiento del Tesoro a 10 años, cubierta salvo la descobertura; acciones Colombia al MSCI Colombia; acciones internacionales 70 % EE.UU., 15 % zona euro y 15 % emergentes sin China (Asia sin China, Latam y otros emergentes, con sus pesos del MSCI). Rebalanceo mensual. Riesgo: volatilidad anual con retornos semanales de 5 años (escala SRRI). Tracking error: volatilidad de la diferencia con el benchmark. Rentabilidad esperada: la de Valoración por clase. Peor caída: el peor episodio histórico de estrés con la composición de hoy.</p>
 <p><b>Desempeño.</b> Simulado desde el inicio del portafolio con la composición actual y la del benchmark (sin comisiones). La atribución muestra el efecto de asignación por clase; «Cobertura y otros» recoge la diferencia de descobertura y la interacción. En la versión integrada se usarían el valor de unidad y las posiciones reales que reporta Porvenir.</p>`;
 
 function header(st) {

@@ -13,7 +13,7 @@ import { lpCard } from './largo-plazo.js';
 import { sinceLine } from './visita.js';
 import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
 import { regimeOf, regimeCard } from './regimen.js';
-import { calendarCard, wirpCard, calNote, WIRP_NOTE } from './vista-mercados.js';
+import { calendarCard, wirpCard, calNote, WIRP_NOTE, tesCurveCard } from './vista-mercados.js';
 import { pfCfg, compCardPf, retCard, methodPf } from './vista-portafolio.js';
 import { infoNote, fmt, fmtSigned, esc, addDays, todayStr, valAt, percentile, diffSince, changeSince, ytdChange, minMaxSince, sma, volPercentile } from './util.js';
 
@@ -135,7 +135,8 @@ function deltaTxt(V, short = false) {
 }
 const NEED = {
   global: 'datos de FRED', us: 'datos de FRED', eu: 'datos de FRED, Yahoo Finance (Euro Stoxx 50) y la historia de EZU (Twelve Data)', cn: 'datos de FRED y la historia de MCHI (Twelve Data)',
-  em: 'datos de FRED y la historia de EMXC (Twelve Data)', colombia: 'datos de FRED, la TRM y la historia de COLO (Twelve Data)'
+  em: 'datos de FRED y la historia de EMXC (Twelve Data)', colombia: 'datos de FRED, la TRM y la historia de COLO (Twelve Data)',
+  latam: 'datos de FRED, la historia de ILF (Twelve Data) y las monedas de la región', asia: 'datos de FRED, la historia de EWT, EWY e INDA (Twelve Data) y las monedas de la región'
 };
 
 // Selector de horizonte (uno solo para toda la app: si se cambia aquí, cambia en todos los módulos). v5.2: el valor es
@@ -158,14 +159,17 @@ function hzSeg(c, kind = 'apetito', mini = false) {
   return `${seg}<div class="hz-from"><label for="hz-from">Comparar desde</label><input type="date" id="hz-from" value="${esc(from)}" min="${min}" max="${max}"><span>hasta hoy</span></div>`;
 }
 // Selector de región: mapa del mundo con la región elegida resaltada; las etiquetas sobre el mapa son los botones.
-const MAP_KEY = { us: 'usa', eu: 'euro', cn: 'china', em: 'emx', colombia: 'colombia' };
+// v5.3: EM sin China = Latam + Asia sin China + EMEA (tocar EMEA elige EM sin China).
+const MAP_KEY = { us: 'usa', eu: 'euro', cn: 'china', latam: 'latam', asia: 'asia', em: 'emea', colombia: 'colombia' };
+const MAP_ON = { em: ['latam', 'asia', 'emea'] };
+const MAP_LAB = { em: 'emx' };
 function scopeChips(c) {
   const sel = c.ui.scope;
-  const fillOf = (k) => (sel === 'global' || MAP_KEY[sel] === k ? 'on' : 'reg');
+  const fillOf = (k) => (sel === 'global' || MAP_KEY[sel] === k || (MAP_ON[sel] || []).includes(k) ? 'on' : 'reg');
   const svg = `<svg viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none" aria-hidden="true"><path class="m-rest" d="${MAP_PATHS.rest}"/>${
     Object.entries(MAP_KEY).map(([v, k]) => `<path class="m-${fillOf(k)}" data-act="scope" data-v="${v}" d="${MAP_PATHS[k]}"/>`).join('')}</svg>`;
   const lab = SCOPES.map(([v, t]) => {
-    const [x, y] = MAP_LABELS[v === 'global' ? 'global' : MAP_KEY[v]];
+    const [x, y] = MAP_LABELS[v === 'global' ? 'global' : MAP_LAB[v] || MAP_KEY[v]];
     return `<button type="button" class="m-lab" style="left:${x}%;top:${y}%" data-act="scope" data-v="${v}" aria-pressed="${v === sel}">${esc(t)}</button>`;
   }).join('');
   return `<div class="mapsel" role="group" aria-label="Región">${svg}${lab}</div>`;
@@ -654,7 +658,7 @@ export function viewMarkets(c) {
   const mk = MK_TABS.some(([v]) => v === c.S.mk) ? c.S.mk : 'activos';
   const tabs = `<div class="seg mk" role="group" aria-label="Sección de Mercados">${MK_TABS.map(([v, t]) => `<button type="button" data-act="mk" data-v="${v}" aria-pressed="${v === mk}">${esc(t)}</button>`).join('')}</div>`;
   if (mk === 'calendario') { const n = infoNote('Calendario', calNote(c)); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${calendarCard(c, c.S.calReg || 'todas')}`; }
-  if (mk === 'tasas') { const n = infoNote('Tasas esperadas', WIRP_NOTE); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${wirpCard(c, c.S.wirpH || 'us')}`; }
+  if (mk === 'tasas') { const n = infoNote('Tasas esperadas', WIRP_NOTE); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${wirpCard(c, c.S.wirpH || 'us')}${tesCurveCard(c)}`; }
   const mn = infoNote('Mercados', '<p>S&amp;P 500 y Nasdaq 100: índice durante la sesión de Nueva York y futuro E-mini fuera de ella. Euro Stoxx 50 y Nikkei 225: índice local. China, Emergentes, Latinoamérica y Colombia: ETF de EE.UU., con precio de preapertura desde las 4:00 de Nueva York.</p><p>Fuentes: Yahoo Finance y Finnhub.</p>');
   const ids = idsFor(c, c.ui.cls);
   return `<h1 class="page-h">Mercados${mn.btn}</h1>${mn.div}${tabs}${chips(c.ui.cls, favs(c).length > 0)}
@@ -859,7 +863,10 @@ ${voiceCard(S)}
 // «Para vigilar» (v5.2): lo que puede mover el mercado hoy y mañana, con datos en vivo de la app. Los datos de alto
 // impacto del calendario (con el dato observado y su sorpresa si ya salió), el VIX solo si está alto o salta (una sola
 // referencia: opciones del S&P 500 a 1 mes, en vivo) y el foco del Mapa de riesgos en alerta.
-const WREG = { global: ['us', 'eu', 'cn', 'co'], us: ['us'], eu: ['eu'], cn: ['cn'], em: ['em'], colombia: ['co', 'us'] };
+const WREG = { global: ['us', 'eu', 'cn', 'co'], us: ['us'], eu: ['eu'], cn: ['cn'], em: ['em'], latam: ['em'], asia: ['em'], colombia: ['co', 'us'] };
+// v5.3: eventos de emergentes de Latam o de Asia según el país.
+const SUBP = { latam: ['BR', 'MX', 'CL', 'PE'], asia: ['IN', 'KR', 'TW', 'ID', 'TH', 'MY', 'PH'] };
+const inSub = (sc, e) => !SUBP[sc] || e.region !== 'em' || SUBP[sc].includes(e.pais);
 const bogDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 const bogHour = (iso) => new Date(iso).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0');
 const SORP = { positiva: 'positiva', negativa: 'negativa', en_linea: 'en línea', arriba: 'por encima', abajo: 'por debajo' };
@@ -875,7 +882,7 @@ function watchItems(c) {
     const hoy = bogDay(new Date().toISOString());
     const man = bogDay(new Date(Date.now() + (new Date().getDay() === 5 ? 3 : 1) * 864e5).toISOString());
     const evs = C.eventos.map((e, i) => ({ ...e, i, k: bogDay(e.fecha) }))
-      .filter((e) => regs.includes(e.region) && e.impacto === 'alto' && (e.k === hoy || e.k === man))
+      .filter((e) => regs.includes(e.region) && inSub(c.ui.scope, e) && e.impacto === 'alto' && (e.k === hoy || e.k === man))
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
     // Primero los que ya salieron hoy con sorpresa, luego los que faltan.
     const mw = (e) => (!e.sorpresa || e.sorpresa.sentido === 'en_linea' ? 0 : { fuerte: 3, moderada: 2, leve: 1 }[e.sorpresa.magnitud] || 1);
@@ -907,6 +914,7 @@ const ffN = (t) => String(t).replace(/(\d)\.(\d)/g, '$1,$2').replace(/%$/, ' %')
 // «Para vigilar» muestra la semana que viene: lo clave en una línea, los datos más importantes día por día, los
 // festivos de las bolsas y los resultados de las mayores empresas. Cualquier otro día se ve con «Próxima semana».
 const REGN = { us: 'EE.UU.', eu: 'Zona euro', cn: 'China', co: 'Colombia', em: 'EM' };
+const PAISN = { BR: 'Brasil', MX: 'México', CL: 'Chile', PE: 'Perú', IN: 'India', KR: 'Corea', TW: 'Taiwán', ID: 'Indonesia', TH: 'Tailandia', MY: 'Malasia', PH: 'Filipinas', ZA: 'Sudáfrica', TR: 'Turquía', PL: 'Polonia', SA: 'Arabia Saudita' };
 const CATW = { tasas: 5, inflacion: 4, empleo: 4, pib: 3, discurso: 2, pmi: 2, consumo: 2, confianza: 1, produccion: 1, comercio: 0.5, otros: 0.5 };
 const REGW = { global: { us: 2, co: 1.5, eu: 1, cn: 1, em: 0.6 }, colombia: { co: 3, us: 1.5 } };
 const nyNow = () => {
@@ -930,7 +938,7 @@ function nextWeek() {
 function weekPreview(c) {
   const C = c.D.cal, sc = c.ui.scope, regs = WREG[sc] || WREG.global, rw = REGW[sc] || {};
   const { mon, fri } = nextWeek();
-  const evs = (C.eventos || []).map((e) => ({ ...e, k: bogDay(e.fecha) })).filter((e) => regs.includes(e.region) && e.k >= mon && e.k <= fri)
+  const evs = (C.eventos || []).map((e) => ({ ...e, k: bogDay(e.fecha) })).filter((e) => regs.includes(e.region) && inSub(sc, e) && e.k >= mon && e.k <= fri)
     .map((e) => ({ ...e, sc: (e.impacto === 'alto' ? 3 : 1) + (CATW[e.categoria] || 0.5) + (rw[e.region] || 1) }));
   const top = [...evs].sort((a, b) => b.sc - a.sc || a.fecha.localeCompare(b.fecha)).slice(0, 7);
   const days = [...new Set(top.map((e) => e.k))].sort();
@@ -1030,14 +1038,14 @@ ${parts.join('')}
 export function welcomeSheet(c, returning = false) {
   const standalone = typeof window !== 'undefined' && ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
   const step = (n, t, body) => `<li class="wl-s"><span class="wl-n">${n}</span><span class="wl-b"><b>${t}</b>${body}</span></li>`;
-  const news = returning ? `<h3 class="lec-h">Novedades de la versión 5.2</h3><ul class="wl-new">
-<li><b>Estado del mercado</b> arriba en Inicio: la Brújula y, a su lado, Tendencia, Valoración, Riesgo y VIX, con su cambio en el horizonte elegido.</li>
-<li><b>Un solo horizonte</b> (Día, Semana, Mes, YTD o Desde) para toda la app: los niveles son siempre los de hoy y el horizonte dice contra cuándo se comparan.</li>
-<li><b>Brújula</b> con dos componentes nuevos: impulso del S&amp;P 500 y acciones frente a bonos.</li>
-<li><b>Calendario</b> con el dato observado frente al esperado y la sorpresa calificada (positiva, negativa o en línea; leve, moderada o fuerte).</li>
-<li><b>El mercado hoy</b> de arriba hacia abajo: acciones, renta fija y monedas; en Colombia, TES, dólar y acciones.</li>
-<li><b>Para vigilar</b> más útil: datos de hoy y mañana, VIX en vivo solo si está alto y focos de riesgo en alerta.</li>
-<li>Desde tu última visita, integrado al tablero.</li></ul>` : '';
+  const news = returning ? `<h3 class="lec-h">Novedades de la versión 5.3</h3><ul class="wl-new">
+<li><b>Estado del mercado</b> arriba en Inicio: la Brújula con Tendencia, Valoración, Riesgo y VIX, y <b>un solo horizonte</b> (Día, Semana, Mes, YTD o Desde) para toda la app.</li>
+<li><b>Latam y Asia sin China</b> como regiones nuevas: mapa, Brújula, Valoración, Riesgo, El mercado hoy y calendario.</li>
+<li><b>Curva de TES</b> a 1, 5 y 10 años, con pendiente e inflación implícita (Mercados › Tasas).</li>
+<li><b>Calendario</b> con el dato observado frente al esperado y la sorpresa calificada.</li>
+<li><b>Para vigilar</b>: datos de hoy y mañana, y los viernes, la semana que viene (datos clave, festivos y resultados de empresas).</li>
+<li><b>Portafolio</b>: emergentes en Asia sin China, Latam y otros; TES a 1, 5 y 10 años; y un <b>escenario hipotético</b> (TES, dólar y acciones) en Estrés.</li>
+<li><b>El mercado hoy</b> de arriba hacia abajo: acciones, renta fija y monedas; en Colombia, TES, dólar y acciones.</li></ul>` : '';
   return `<div class="wl"><div class="wl-h">${CMP_REP.replace('rep-cmp', 'wl-cmp')}<div><h2>Bienvenido a Brújula de Mercado</h2><p class="muted">El estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.</p></div></div>
 ${news}<h3 class="lec-h">${returning ? 'Para empezar (por si acaso)' : 'Para empezar'}</h3><ol class="wl-steps">
 ${step(1, 'Instala la app', standalone ? '<small>Listo: ya la abriste desde su ícono.</small>' : '<small>iPhone o iPad: en Safari toca Compartir y luego «Agregar a inicio», y ábrela desde ese ícono. Android: en Chrome, menú ⋮ › «Instalar app».</small>')}
@@ -1066,8 +1074,17 @@ export function viewValuation(c) {
   const row = (scope, name, v, parts) => `<li><button type="button" class="vr-row" data-act="scope" data-v="${scope}" aria-pressed="${scope === sel}">
 <span class="vr-n"><b>${esc(name)}</b><small>${esc(zoneFor('valoracion', v))}</small></span>${bar(v)}<span class="vr-v z${zIdx(v)}">${v == null ? '—' : fmt(v, 0)}</span>${vp === 'all' ? `<span class="vr-p">${parts}</span>` : ''}</button></li>`;
   const partsOf = (x) => ['Acciones', 'Bono 10 años', 'Moneda'].map((sn) => { const q = (x.now.parts || []).find((z) => z.sn === sn); return zcell(q && q.p != null ? q.p : null); }).join('');
+  // v5.3: debajo de EM sin China, sus subregiones Latam y Asia sin China (no entran en el promedio Global).
+  const subRow = (sc) => {
+    let W = null;
+    try { const X = c.sub(sc); W = X && (X.valView || X.valoracion); } catch (e) { W = null; }
+    if (!W) return '';
+    const parts = ['Acciones', 'Bono 10 años', 'Moneda'].map((sn) => { const q = (W.comps || []).find((z) => z.sn === sn); return zcell(q && q.v != null ? q.v : null); }).join('');
+    return row(sc, `↳ ${scopeName(sc)}`, W.value, parts).replace('class="vr-row"', 'class="vr-row vr-sub"');
+  };
   const rows = [row('global', 'Global', Gv.value, `<span class="vr-c na"></span><span class="vr-c na"></span><span class="vr-c na"></span>`)]
-    .concat(Gv.comps.map((x) => row(GRP_SCOPE[x.grp] || 'global', GRP_SCOPE[x.grp] ? scopeName(GRP_SCOPE[x.grp]) : x.sn, x.v, partsOf(x)))).join('');
+    .concat(Gv.comps.flatMap((x) => [row(GRP_SCOPE[x.grp] || 'global', GRP_SCOPE[x.grp] ? scopeName(GRP_SCOPE[x.grp]) : x.sn, x.v, partsOf(x))]
+      .concat(x.grp === 'em' ? [subRow('latam'), subRow('asia')] : []))).join('');
   const cols = vp === 'all' ? '<span class="vr-ph"><span>Acc.</span><span>Bonos</span><span>Mon.</span></span>' : '';
   return `${head}
 <section class="card val-reg"><div class="card-h"><h2>Por región</h2>${cols}</div>

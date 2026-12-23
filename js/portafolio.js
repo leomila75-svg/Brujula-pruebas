@@ -2,18 +2,38 @@
 // atribución absoluta y relativa (Brinson-Fachler con efecto moneda), frontera eficiente con Black-Litterman
 // y escenarios de estrés. Todo se calcula en el teléfono con las series diarias que arma GitHub (rendimientos.json).
 
-export const BLOCKS = ['us_rv', 'eu_rv', 'cn_rv', 'em_rv', 'co_rv', 'us_rf', 'eu_rf', 'cn_rf', 'em_rf', 'co_rf', 'co_caja', 'usd_caja'];
+// v5.3 (23-dic-2026): «Acciones EM sin China» se divide en Asia sin China, Latam (sin Colombia) y Otros emergentes
+// (EMEA), y los TES tienen tres plazos (1, 5 y 10 años). Son 16 bloques.
+export const BLOCKS = ['us_rv', 'eu_rv', 'cn_rv', 'as_rv', 'la_rv', 'ot_rv', 'co_rv', 'us_rf', 'eu_rf', 'cn_rf', 'em_rf', 'co_rf1', 'co_rf5', 'co_rf', 'co_caja', 'usd_caja'];
 export const SHORT = {
-  us_rv: 'Acciones EE.UU.', eu_rv: 'Acciones Zona euro', cn_rv: 'Acciones China', em_rv: 'Acciones EM sin China', co_rv: 'Acciones Colombia',
-  us_rf: 'Bonos EE.UU.', eu_rf: 'Bonos Zona euro', cn_rf: 'Bonos China', em_rf: 'Bonos EM sin China', co_rf: 'TES Colombia',
+  us_rv: 'Acciones EE.UU.', eu_rv: 'Acciones Zona euro', cn_rv: 'Acciones China', as_rv: 'Acciones Asia sin China', la_rv: 'Acciones Latam',
+  ot_rv: 'Acciones otros EM (EMEA)', co_rv: 'Acciones Colombia',
+  us_rf: 'Bonos EE.UU.', eu_rf: 'Bonos Zona euro', cn_rf: 'Bonos China', em_rf: 'Bonos EM sin China', co_rf1: 'TES 1 año', co_rf5: 'TES 5 años', co_rf: 'TES 10 años',
   co_caja: 'Efectivo en pesos (IBR)', usd_caja: 'Dólar'
 };
+// Reparto de EM sin China entre sus tres bloques (fichas MSCI; el proceso de datos lo actualiza cada mes).
+export const EM_SPLIT_DEF = { as_rv: 0.776, la_rv: 0.084, ot_rv: 0.138 };
+export function emSplit(RT) {
+  const e = RT && RT.pesosReg && RT.pesosReg.en_emxc;
+  const w = e ? { as_rv: e.as, la_rv: e.la * (1 - (RT.pesosReg.co_en_latam || 0)), ot_rv: e.ot } : { ...EM_SPLIT_DEF };
+  const s = w.as_rv + w.la_rv + w.ot_rv;
+  for (const k of Object.keys(w)) w[k] /= s;
+  return w;
+}
+// Pesos guardados con los bloques de antes (v5.2 o anteriores): EM sin China se reparte en sus tres bloques.
+export function migrateW(o, RT) {
+  if (!o || o.em_rv == null) return o;
+  const x = { ...o }, sp = emSplit(RT), v = +x.em_rv || 0;
+  delete x.em_rv;
+  for (const k of Object.keys(sp)) x[k] = (+x[k] || 0) + v * sp[k];
+  return x;
+}
 export const CLASS = { rv: 'Renta variable', rf: 'Renta fija', caja: 'Efectivo y dólar' };
 export const REGION = { us: 'EE.UU.', eu: 'Zona euro', cn: 'China', em: 'EM sin China', co: 'Colombia' };
-export const classOf = (k) => (k.endsWith('_rv') ? 'rv' : k.endsWith('_rf') ? 'rf' : 'caja');
-export const regionOf = (k) => (k === 'usd_caja' ? 'us' : k.slice(0, 2));
+export const classOf = (k) => (/_rv$/.test(k) ? 'rv' : /_rf\d*$/.test(k) ? 'rf' : 'caja');
+export const regionOf = (k) => (k === 'usd_caja' ? 'us' : ['as', 'la', 'ot'].includes(k.slice(0, 2)) ? 'em' : k.slice(0, 2));
 // Bloques en moneda extranjera a los que aplica la cobertura frente al peso (el bloque «Dólar» es la apuesta cambiaria explícita).
-const FOREIGN = new Set(['us_rv', 'eu_rv', 'cn_rv', 'em_rv', 'us_rf', 'eu_rf', 'cn_rf', 'em_rf']);
+const FOREIGN = new Set(['us_rv', 'eu_rv', 'cn_rv', 'as_rv', 'la_rv', 'ot_rv', 'us_rf', 'eu_rf', 'cn_rf', 'em_rf']);
 export const BASES = [['COP', 'Pesos'], ['USD', 'Dólares'], ['LOC', 'Moneda de origen']];
 export const REBALS = [['m', 'Mensual'], ['q', 'Trimestral'], ['n', 'Sin rebalanceo']];
 
@@ -30,13 +50,17 @@ export function decodeRet(j) {
   }
   const arr = (xs) => { const a = new Float64Array(n); let miss = 0; for (let i = 0; i < n; i++) { const x = xs[i]; if (x == null) miss++; else a[i] = x / sc; } return { a, miss }; };
   const blocks = {};
-  for (const k of BLOCKS) {
+  // v5.3: también los bloques que ya no van en el portafolio pero usan otros módulos (EM sin China completo).
+  for (const k of new Set([...BLOCKS, ...Object.keys(j.bloques)])) {
     const b = j.bloques[k];
-    if (!b) continue;
+    if (!b) {
+      if (BLOCKS.includes(k)) blocks[k] = { meta: { nombre: SHORT[k], moneda: '', fuente: 'sin datos todavía', region: regionOf(k), clase: classOf(k) }, r: new Float64Array(n), fx: null, miss: n };
+      continue;
+    }
     const r = arr(b.r), f = b.fx ? arr(b.fx).a : null;
     blocks[k] = { meta: { nombre: b.nombre, moneda: b.moneda, fuente: b.fuente, region: b.region, clase: b.clase }, r: r.a, fx: f, miss: r.miss };
   }
-  return { n, dates, blocks, usdcop: arr(j.usdcop).a, estres: j.estres || {}, gen: j.generado, fin: j.fin };
+  return { n, dates, blocks, usdcop: arr(j.usdcop).a, estres: j.estres || {}, gen: j.generado, fin: j.fin, pesosReg: j.pesos_emx_regiones || null };
 }
 
 // Retornos logarítmicos diarios de cada bloque en la moneda base, con la cobertura h (0–1) del portafolio.
@@ -179,6 +203,7 @@ export const PENSIONES = {
 const EXTRA_T = [];
 export function addTemplates(list) {
   for (const t of list) {
+    t.w = migrateW(t.w, null);
     if (EXTRA_T.some((x) => x.id === t.id)) continue;
     EXTRA_T.push(t);
     TEMPLATES.splice(TEMPLATES.length - 1, 0, [t.id, t.name]);
@@ -191,6 +216,7 @@ export function template(D, id) {
   if (id === '6040') {
     const c = capW(D);
     for (const r of ['us', 'eu', 'cn', 'em', 'co']) { w[r + '_rv'] = 60 * c[r]; w[r + '_rf'] = 40 * c[r]; }
+    splitEmInto(w, D);
     return { id, name: '60/40 global', w, h: 0, rebal: 'm',
       note: '60 % acciones y 40 % bonos, repartidos por región según la capitalización bursátil de MSCI (los mismos pesos para acciones y bonos). Sin cobertura.' };
   }
@@ -201,13 +227,23 @@ export function template(D, id) {
     const rvExt = rv / 2, rvLoc = rv / 2;
     const rfExt = Math.max(0, extMid - rvExt), caja = 3;
     for (const r of ['us', 'eu', 'cn', 'em']) { w[r + '_rv'] = rvExt * c[r]; w[r + '_rf'] = rfExt * c[r]; }
-    w.co_rv = rvLoc; w.co_caja = caja; w.co_rf = 100 - rv - rfExt - caja;
+    splitEmInto(w, D);
+    // v5.3: la renta fija local por plazos (supuesto editable): Conservador en TES 5 años (duración más corta);
+    // Moderado y Mayor Riesgo, como antes, en TES 10 años.
+    const rfLoc = 100 - rv - rfExt - caja;
+    w.co_rv = rvLoc; w.co_caja = caja;
+    if (id === 'conservador') w.co_rf5 = rfLoc; else w.co_rf = rfLoc;
     const ext = rvExt + rfExt;
     const h = ext > 0 ? Math.max(0, Math.min(1, 1 - sinCobMid / ext)) : 0;
     return { id, name: P.name + ' (referencia)', w, h, rebal: 'm',
-      note: `Renta variable en el punto medio de su límite (${fmtP(rv)}), mitad Colombia y mitad exterior por capitalización; exterior en el punto medio de su límite (${fmtP(extMid)}); exposición sin cobertura en el punto medio (${fmtP(sinCobMid)}), es decir, cobertura de ${fmtP(h * 100)}; 3 % en efectivo y el resto en TES. Límites del Decreto 2555 de 2010 (por validar contra el texto vigente).` };
+      note: `Renta variable en el punto medio de su límite (${fmtP(rv)}), mitad Colombia y mitad exterior por capitalización; exterior en el punto medio de su límite (${fmtP(extMid)}); exposición sin cobertura en el punto medio (${fmtP(sinCobMid)}), es decir, cobertura de ${fmtP(h * 100)}; 3 % en efectivo y el resto en TES (${id === 'conservador' ? 'a 5 años' : 'a 10 años'}). Límites del Decreto 2555 de 2010 (por validar contra el texto vigente).` };
   }
   return null;
+}
+function splitEmInto(w, D) {
+  const v = w.em_rv || 0, sp = emSplit(D && D.ret);
+  delete w.em_rv;
+  for (const k of Object.keys(sp)) w[k] = (w[k] || 0) + v * sp[k];
 }
 const fmtP = (x) => `${(Math.round(x * 10) / 10).toString().replace('.', ',')} %`;
 export const TEMPLATES = [['6040', '60/40 global'], ['conservador', 'Pensiones: Conservador'], ['moderado', 'Pensiones: Moderado'], ['mayor', 'Pensiones: Mayor Riesgo'], ['libre', 'Personalizado']];
@@ -237,6 +273,64 @@ export function stress(RT, W, h, base) {
     out.push({ cod, name: e.nombre, from: e.desde, to: e.hasta, tot, by, missing });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- v5.3: escenario hipotético
+// Choques que define el usuario (TES a 10 años en pb, dólar frente al peso en %, S&P 500 en dólares en %) y el resto de
+// los bloques se mueve según su relación histórica: esperanza condicional E[x | factores] = Σxf Σff⁻¹ s, con la
+// covarianza de retornos semanales de 3 años. Los factores en cero se dejan libres. Choque instantáneo (sin causación).
+export const HYP_PRESETS = { tes: { tes: 100, usd: 0, eq: 0 }, usd: { tes: 0, usd: 10, eq: 0 }, eq: { tes: 0, usd: 0, eq: -20 }, all: { tes: 100, usd: 10, eq: -20 } };
+const hypMemo = { key: '', v: null };
+function hypModel(RT, years = 3) {
+  const key = `${RT.fin}|${RT.n}`;
+  if (hypMemo.key === key) return hypMemo.v;
+  const n = RT.n, i0 = Math.max(1, n - Math.round(years * YEAR));
+  const cols = [], loc = {}, fx = {};
+  for (const k of BLOCKS) { loc[k] = cols.length; cols.push(RT.blocks[k].r); }
+  for (const k of BLOCKS) { const f = RT.blocks[k].fx; if (f) { fx[k] = cols.length; cols.push(f); } }
+  const iCop = cols.length; cols.push(RT.usdcop);
+  const V = cols.length, X = cols.map(() => []);
+  for (let e = n - 1; e - 5 >= i0; e -= 5) cols.forEach((c, v) => { let s = 0; for (let i = e - 4; i <= e; i++) s += c[i]; X[v].push(s); });
+  const T = X[0].length, m = X.map((x) => x.reduce((a, b) => a + b, 0) / T);
+  const C = Array.from({ length: V }, () => new Array(V).fill(0));
+  for (let a = 0; a < V; a++) for (let b = a; b < V; b++) { let s = 0; for (let t = 0; t < T; t++) s += (X[a][t] - m[a]) * (X[b][t] - m[b]); C[a][b] = C[b][a] = s / (T - 1); }
+  hypMemo.key = key; hypMemo.v = { C, loc, fx, iCop, weeks: T };
+  return hypMemo.v;
+}
+// Retorno del TES a 10 años (bono a la par, cupón anual) ante un cambio de tasa dy, con duración y convexidad.
+export function tesPriceMove(dyPb, yPct = 13) {
+  const y = yPct / 100, dy = dyPb / 1e4, n = 10;
+  const dmod = ((1 + y) / y * (1 - Math.pow(1 + y, -n))) / (1 + y);
+  let conv = n * (n + 1) / Math.pow(1 + y, n + 2);
+  for (let t = 1; t <= n; t++) conv += t * (t + 1) * y / Math.pow(1 + y, t + 2);
+  return { r: -dmod * dy + 0.5 * conv * dy * dy, dmod };
+}
+export function hypothetical(RT, W, h, base, shock, yTes) {
+  const M = hypModel(RT), F = [], s = [];
+  if (shock.tes) { F.push(M.loc.co_rf); s.push(tesPriceMove(shock.tes, yTes).r); }
+  if (shock.usd) { F.push(M.iCop); s.push(Math.log1p(shock.usd / 100)); }
+  if (shock.eq) { F.push(M.loc.us_rv); s.push(Math.log1p(shock.eq / 100)); }
+  const V = M.C.length, E = new Array(V).fill(0);
+  if (F.length) {
+    const Sff = F.map((a) => F.map((b) => M.C[a][b])), z = mv(inv(Sff), s);
+    for (let v = 0; v < V; v++) E[v] = F.reduce((acc, f, j) => acc + M.C[v][f] * z[j], 0);
+    F.forEach((f, j) => { E[f] = s[j]; });
+  }
+  const sw = W.reduce((a, b) => a + b, 0) || 1, cop = E[M.iCop], by = {}, move = {};
+  let tot = 0;
+  BLOCKS.forEach((k, i) => {
+    const r = E[M.loc[k]], f = M.fx[k] != null ? E[M.fx[k]] : 0;
+    let x;
+    if (base === 'LOC') x = r;
+    else if (base === 'USD') x = r + f;
+    else if (k.startsWith('co_')) x = r;
+    else if (k === 'usd_caja') x = r + cop;
+    else x = r + f + (1 - h) * cop;
+    move[k] = Math.expm1(x);
+    by[k] = W[i] / sw * move[k];
+    tot += by[k];
+  });
+  return { tot, by, move, cop: Math.expm1(cop), eq: Math.expm1(E[M.loc.us_rv]), tes: E[M.loc.co_rf], weeks: M.weeks, conditioned: F.length };
 }
 
 // ---------------------------------------------------------------- álgebra mínima
@@ -278,6 +372,9 @@ export function covariance(RT, base, h, years = 5, halfLife = YEAR) {
 
 // ---------------------------------------------------------------- rentabilidades esperadas
 const INFL = { us: 2.5, eu: 2.0, cn: 1.0, em: 3.5, co: 4.0 };   // inflación de largo plazo supuesta (%)
+// v5.3: valoración de los bloques nuevos (Asia sin China y Latam tienen región propia; Otros emergentes usa EM sin China;
+// los TES a 1 y 5 años, su tasa de la curva).
+const VREG_BLK = { as_rv: 'as', la_rv: 'la', ot_rv: 'em' };
 export function riskFree(RT, base) {
   // Promedio de los últimos 20 días hábiles × 261: la suma de un año de causaciones diarias es la tasa anual.
   const avg = (a) => { let s = 0, c = 0; for (let i = RT.n - 1; i >= RT.n - 20 && i >= 0; i--) { s += a[i]; c++; } return c ? s / c : 0; };
@@ -294,8 +391,10 @@ export function valuationMu(D, RT, base, h) {
   return BLOCKS.map((k) => {
     const r = regionOf(k), c = classOf(k);
     let mu;
-    if (c === 'rv') { const pe = R && R[vreg[r]] && lastV(R[vreg[r]].rv); mu = pe ? 1 / pe + INFL[r] / 100 : null; }
-    else if (c === 'rf') { const y = R && R[vreg[r]] && lastV(R[vreg[r]].bono); mu = y != null ? y / 100 : null; }
+    const vr = VREG_BLK[k] || vreg[r];
+    if (c === 'rv') { const pe = R && R[vr] && lastV(R[vr].rv); mu = pe ? 1 / pe + INFL[r] / 100 : null; }
+    else if (k === 'co_rf1' || k === 'co_rf5') { const T = D.val && D.val.T, y = T && lastV(T.tes[k.slice(5)]); mu = y != null ? y / 100 : null; }
+    else if (c === 'rf') { const y = R && R[vr] && lastV(R[vr].bono); mu = y != null ? y / 100 : null; }
     else mu = k === 'co_caja' ? rf.cop : rf.usd;
     if (mu == null) return null;
     if (base === 'COP' && FOREIGN.has(k)) mu += h * (rf.cop - rf.usd);

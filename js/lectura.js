@@ -148,6 +148,11 @@ function topDown(D, S, scope) {
     const m = lvlTxt(q('eurusd'), 'euro', 4); if (m) parts.push(`moneda: ${m}`);
   } else if (scope === 'cn') {
     const a = pctTxt(q('mchi'), 'MCHI'); if (a) parts.push(`acciones: ${a}`);
+  } else if (scope === 'latam') {
+    const a = pctTxt(q('ilf'), 'Latinoamérica (ILF)'); if (a) parts.push(`acciones: ${a}`);
+    const m = join([pctTxt(q('usdbrl'), 'USD/BRL'), pctTxt(q('usdmxn'), 'USD/MXN')]); if (m) parts.push(`monedas: ${m}`);
+  } else if (scope === 'asia') {
+    const a = join([pctTxt(q('ewt'), 'Taiwán'), pctTxt(q('ewy'), 'Corea'), pctTxt(q('inda'), 'India')]); if (a) parts.push(`acciones: ${a}`);
   } else if (scope === 'em') {
     const a = join([pctTxt(q('emxc'), 'EMXC'), pctTxt(q('ilf'), 'Latinoamérica (ILF)')]); if (a) parts.push(`acciones: ${a}`);
     const r = q('emhy'); if (r) parts.push(`crédito: spread HY emergente ${fmt(r.value * 100, 0)} pb${ok(r.chg) ? ` (${fmtSigned(r.chg * 100, 0)} pb)` : ''}`);
@@ -383,7 +388,7 @@ export function lecturaGlobal(D, S, X, RX = null) {
   if (lead) mid.push(`El hilo conductor del día: ${lead.catalyst.para}. ${lead.catalyst.mech || ''}`.trim());
   const fondo = regimeSentence({ eq: ok(spy.d) ? spy.d : spy.w, y: ok(d10d) && abs(d10d) >= 1 ? d10d : d10w, v: vd, dol: ok(bd) ? bd : bw, day: ok(spy.d) });
   if (fondo) mid.push(fondo);
-  const WHO = { us: 'de EE.UU.', eu: 'de la zona euro', cn: 'de China', em: 'de emergentes' };
+  const WHO = { us: 'de EE.UU.', eu: 'de la zona euro', cn: 'de China', em: 'de emergentes', latam: 'de Latinoamérica', asia: 'de Asia sin China' };
   const IX = RX || X, who = RX ? WHO[RX.scope] || '' : 'global';
   const insLine = instSentence(IX, who, false, valYears(S));
   if (insLine) mid.push(insLine);

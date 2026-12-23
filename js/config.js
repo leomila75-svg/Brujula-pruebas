@@ -2,7 +2,7 @@
 // Fuentes: fred (FRED, cierres diarios), fh (Finnhub, cotización en vivo de ETF de EE.UU.),
 // td (Twelve Data: cotización en vivo de divisas/cripto e historia diaria de ETF), trm (datos.gov.co).
 
-export const VERSION = '5.2.0-p17';
+export const VERSION = '5.3.0-p18';
 
 // Datos de Valoración (P/U adelantado, bonos 10A y monedas por región) que arma cada día un proceso automático
 // en GitHub (repositorio público leomila75-svg/brujula-datos). No usa claves ni créditos de Netlify.
@@ -27,6 +27,7 @@ export const FRED_IDS = [
   'VIXCLS', 'BAMLH0A0HYM2', 'BAMLEMHBHYCRPIOAS', 'STLFSI4', // riesgo
   'BAA10Y', 'VXEEMCLS', 'T10YIE',               // v2: crédito Baa (historia larga), volatilidad emergentes, inflación esperada
   'BAMLHE00EHYIOAS', 'BAMLEMRACRPIASIAOAS',     // crédito: high yield en euros y corporativo Asia emergente (Brújula por región)
+  'BAMLEMRLCRPILAOAS',                           // v5.3: crédito corporativo de Latinoamérica
   'DGS10', 'DGS2', 'T10Y2Y', 'DFII10',          // tasas
   'DTWEXBGS', 'DTWEXEMEGS',                      // dólar
   'DFEDTARU',                                    // tasa de la Fed (límite superior)
@@ -36,10 +37,10 @@ export const FRED_IDS = [
 ];
 
 // ETF de EE.UU. con cotización en vivo (Finnhub) e historia diaria (Twelve Data).
-export const ETFS = ['EZU', 'EWJ', 'MCHI', 'EEM', 'EMXC', 'ILF', 'COLO', 'GLD', 'CPER'];
+export const ETFS = ['EZU', 'EWJ', 'MCHI', 'EEM', 'EMXC', 'ILF', 'COLO', 'GLD', 'CPER', 'EWT', 'EWY', 'INDA']; // v5.3: Taiwán, Corea e India (Asia sin China)
 // Yahoo Finance (sin clave): índices, futuros y preapertura de ETF, para que la app sirva desde las 6 a. m.
 // Los índices de EE.UU. usan el índice durante la sesión (9:30–16:00 Nueva York) y el futuro E-mini fuera de ella.
-export const YF_QUOTES = ['ES=F', 'NQ=F', 'YM=F', '^GSPC', '^NDX', '^DJI', '^STOXX50E', '^N225', 'EEM', 'EMXC', 'MCHI', 'ILF', 'COLO',
+export const YF_QUOTES = ['ES=F', 'NQ=F', 'YM=F', '^GSPC', '^NDX', '^DJI', '^STOXX50E', '^N225', 'EEM', 'EMXC', 'MCHI', 'ILF', 'EWT', 'EWY', 'INDA', 'COLO',
   '^VIX', '^TNX', 'DX-Y.NYB', 'BZ=F', 'CL=F', 'GC=F', 'HG=F', '^HSI', 'CNY=X'];  // VIX, UST 10A, DXY y crudo en vivo para la Brújula del día
 // Historia diaria desde Yahoo para índices sin serie en FRED.
 export const YF_HIST = ['^STOXX50E', '^HSI'];
@@ -60,6 +61,10 @@ export const INSTRUMENTS = [
   { id: 'eem', short: 'Emergentes', name: 'Emergentes', sub: 'EEM · MSCI EM', cls: 'acc', unit: 'usd', live: { fh: 'EEM' }, yf: { etf: 'EEM' }, hist: { td: 'EEM' } },
   { id: 'emxc', short: 'EM sin China', name: 'Emergentes sin China', sub: 'EMXC · MSCI EM ex China', cls: 'acc', unit: 'usd', live: { fh: 'EMXC' }, yf: { etf: 'EMXC' }, hist: { td: 'EMXC' } },
   { id: 'ilf', name: 'Latinoamérica', sub: 'ILF · S&P Latin Am. 40', cls: 'acc', unit: 'usd', live: { fh: 'ILF' }, yf: { etf: 'ILF' }, hist: { td: 'ILF' } },
+  // v5.3: Asia sin China por país (Taiwán, Corea e India pesan 95 % de MSCI EM Asia ex China)
+  { id: 'ewt', name: 'Taiwán', sub: 'EWT · MSCI Taiwan', cls: 'acc', unit: 'usd', live: { fh: 'EWT' }, yf: { etf: 'EWT' }, hist: { td: 'EWT' } },
+  { id: 'ewy', name: 'Corea', sub: 'EWY · MSCI South Korea', cls: 'acc', unit: 'usd', live: { fh: 'EWY' }, yf: { etf: 'EWY' }, hist: { td: 'EWY' } },
+  { id: 'inda', name: 'India', sub: 'INDA · MSCI India', cls: 'acc', unit: 'usd', live: { fh: 'INDA' }, yf: { etf: 'INDA' }, hist: { td: 'INDA' } },
   { id: 'colo', short: 'COLO', name: 'Colombia', sub: 'COLO · MSCI Colombia', cls: 'acc', unit: 'usd', live: { fh: 'COLO' }, yf: { etf: 'COLO' }, hist: { td: 'COLO' } },
   // v5.2: VIX, la única referencia de volatilidad de la app (opciones del S&P 500 a 1 mes).
   { id: 'vix', short: 'VIX', name: 'VIX', sub: 'Volatilidad implícita del S&P 500 a 1 mes', cls: 'rf', unit: 'idx', dec: 2, goodDown: true, yf: { cash: '^VIX' }, hist: { fred: 'VIXCLS' } },
@@ -70,7 +75,10 @@ export const INSTRUMENTS = [
   { id: 'real10', name: 'Tasa real 10A', sub: 'TIPS EE.UU.', cls: 'rf', unit: 'rate', goodDown: true, hist: { fred: 'DFII10' } },
   { id: 'hy', name: 'Spread high yield', sub: 'ICE BofA EE.UU.', cls: 'rf', unit: 'spread', goodDown: true, hist: { fred: 'BAMLH0A0HYM2' } },
   { id: 'emhy', name: 'Spread HY emergentes', sub: 'ICE BofA EM', cls: 'rf', unit: 'spread', goodDown: true, hist: { fred: 'BAMLEMHBHYCRPIOAS' } },
+  { id: 'tes1', short: 'TES 1A', name: 'TES 1 año', sub: 'Banco de la República: curva oficial + SEN', cls: 'rf', unit: 'rate', goodDown: true, hist: { val: 'tes1' } },
+  { id: 'tes5', short: 'TES 5A', name: 'TES 5 años', sub: 'Banco de la República: curva oficial + SEN', cls: 'rf', unit: 'rate', goodDown: true, hist: { val: 'tes5' } },
   { id: 'tes10', short: 'TES 10A', name: 'TES 10 años', sub: 'Banco de la República: curva oficial + SEN', cls: 'rf', unit: 'rate', goodDown: true, hist: { val: 'tes' } },
+  { id: 'beco10', short: 'Infl. impl. 10A', name: 'Inflación implícita Colombia 10 años', sub: 'TES pesos − TES UVR (Banco de la República)', cls: 'rf', unit: 'rate', goodDown: true, hist: { val: 'be10' } },
   { id: 'banrep', name: 'Tasa BanRep', sub: 'Política monetaria', cls: 'rf', unit: 'rate', goodDown: true, hist: { val: 'tpm' } },
   // Divisas
   { id: 'usdcop', name: 'USD/COP', sub: 'Peso colombiano', cls: 'fx', unit: 'fx', dec: 2, live: { td: 'USD/COP' }, hist: { trm: true } },

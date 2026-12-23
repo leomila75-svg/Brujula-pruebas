@@ -57,6 +57,8 @@ function ctx() {
   return {
     D: DL, S, I, V,
     get G() { return globalX(); },
+    // v5.3: vista de otra región (p. ej., las subregiones de EM en la tabla de Valoración), con el mismo horizonte.
+    sub: (sc) => { if (sc === scope) return V; const k = 'sub:' + sc; return memo[k] || (memo[k] = views(instrumentsFor(DL, S, sc), hz)); },
     get L() {
       if (L) return L;
       // Tono del día (Risk on / Risk off) con los movimientos de hoy medidos en desviaciones típicas.
@@ -394,7 +396,7 @@ document.addEventListener('click', async (e) => {
   else if (act === 'since-x') { dismissSince(); render(); }
   else if (act.startsWith('pf-')) pfAction(act, v);
   else if (act === 'mk') { settings.set({ mk: v }); if (b.dataset.go && ui.route !== b.dataset.go) location.hash = b.dataset.go; else render(); }
-  else if (act === 'wel-ok') { settings.set({ bienvenida: 5 }); closeSheet(); }
+  else if (act === 'wel-ok') { settings.set({ bienvenida: 6 }); closeSheet(); }
   else if (act === 'wel-show') openSheet(welcomeSheet(ctx(), hasAnyKey()), null);
   else if (act === 'push-on') pushOn();
   else if (act === 'rep-enf') { settings.set({ repEnf: v }); render(); }
@@ -575,6 +577,8 @@ function pfAction(act, v) {
   else if (act === 'pf-range') { setPf({ range: v }); render(); }
   else if (act === 'pf-mu') { setPf({ mu: v }); render(); }
   else if (act === 'pf-fr') { setPf({ fr: v }); render(); }
+  else if (act === 'pf-hyp') { setPf({ hyp: v === 'clear' ? { tes: 0, usd: 0, eq: 0 } : { ...PF.HYP_PRESETS[v] } }); render(); }
+  else if (act === 'pf-slg') { setPf({ slg: v }); const u = $('.pf-sls'); if (u) u.dataset.g = v; document.querySelectorAll('.pf-slg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v))); }
   else if (act === 'pf-lock') { const l = new Set(st.locks || []); l.has(v) ? l.delete(v) : l.add(v); setPf({ locks: [...l] }); render(); }
   else if (act === 'pf-fbtn') {
     const c = ctx(), cfg = pfCfg(c.D, c.S);
@@ -762,6 +766,7 @@ document.addEventListener('input', (e) => {
       if (o) o.textContent = fmt(drag.w[i] * 100, 1);
       if (s && s !== el) s.value = (drag.w[i] * 100).toFixed(1);
     });
+    ['rv', 'rf', 'caja'].forEach((g) => { const o = $('#og-' + g); if (o) o.textContent = fmt(PF.BLOCKS.reduce((a, k, i) => a + (PF.classOf(k) === g ? drag.w[i] : 0), 0) * 100, 0) + ' %'; });
     const F = frontierData(c, cfg), act = cfg.st.fr === 'activo';
     const sp = PF.stats(F.S, F.mu, drag.w, F.wb), sb = PF.stats(F.S, F.mu, F.wb, F.wb);
     const R = riskGaugeHtml(c, cfg, drag.w);
@@ -783,6 +788,11 @@ document.addEventListener('change', (e) => {
     else setPf({ tplB: el.value, bench: null, hB: null });
     render();
   } else if (el.id === 'pf-from' && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) { setPf({ from: el.value }); render(); }
+  else if (el.classList && el.classList.contains('hy-in')) {
+    const st = pfState(settings.get()), x = parseFloat(String(el.value).replace(',', '.'));
+    const lim = { tes: 1000, usd: 60, eq: 60 }[el.dataset.k] || 100;
+    setPf({ hyp: { tes: 0, usd: 0, eq: 0, ...(st.hyp || {}), [el.dataset.k]: isFinite(x) ? Math.max(-lim, Math.min(lim, x)) : 0 } }); render();
+  }
 });
 
 // Animaciones (v5.2): agujas y brújula del encabezado con JavaScript sobre atributos SVG (Safari las dibuja bien),
@@ -848,7 +858,7 @@ window.addEventListener('hashchange', route);
 if (hasAnyKey()) hydrate();
 route();
 // Bienvenida: una vez a cada usuario nuevo y una vez a quien viene de la v3 (con las novedades).
-if ((settings.get().bienvenida || 0) < 5) { settings.set({ bienvenida: 5 }); openSheet(welcomeSheet(ctx(), hasAnyKey()), null); }
+if ((settings.get().bienvenida || 0) < 6) { settings.set({ bienvenida: 6 }); openSheet(welcomeSheet(ctx(), hasAnyKey()), null); }
 refresh(false, update);
 setInterval(() => {
   if (document.visibilityState === 'visible' && settings.get().autoRefresh) refresh(false, update);

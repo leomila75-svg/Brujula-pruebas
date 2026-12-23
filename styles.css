@@ -1638,3 +1638,45 @@ html.no-anim .splash { display: none; }
 .wk-hi { color: var(--brass); font-size: 9px; vertical-align: 1px; }
 .wk-x { margin: 8px 0 0; padding-top: 7px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.45; color: var(--t2); }
 .wk-x b { color: var(--t1); margin-right: 4px; }
+
+/* ---------- v5.3: controles del mapa de eficiencia por clase (16 bloques) ---------- */
+.pf-slg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 6px 0 0; }
+.pf-slg button { padding: 4px 6px; font-size: 12px; min-height: 30px; white-space: nowrap; }
+.pf-slg button b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--t1); margin-left: 2px; }
+.pf-sls[data-g="rv"] li:not(.g-rv), .pf-sls[data-g="rf"] li:not(.g-rf), .pf-sls[data-g="caja"] li:not(.g-caja) { display: none !important; }
+/* Valoración: subregiones de EM sin China */
+.vr-row.vr-sub { padding-top: 4px; padding-bottom: 4px; }
+.vr-row.vr-sub .vr-n { padding-left: 12px; }
+.vr-row.vr-sub .vr-n b { font-weight: 500; font-size: 13px; color: var(--t2); }
+.vr-row.vr-sub .vr-n small { font-size: 11px; }
+@media (max-width: 699px) { .pf-slg button { min-height: 26px; padding: 2px 4px; font-size: 11.5px; } }
+
+/* v5.3: curva de TES y calendario con subregiones */
+.seg.cal-regs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.seg.cal-regs button { padding: 4px 4px; font-size: 12.5px; white-space: nowrap; }
+.tc-svg { width: 100%; max-width: 460px; display: block; margin: 4px auto 0; }
+.tc-svg .tc-g { stroke: var(--line); stroke-width: 1; }
+.tc-svg .tc-a { fill: var(--t3); font: 10.5px var(--f-ui); text-anchor: end; }
+.tc-svg .tc-x { fill: var(--t3); font: 11px var(--f-ui); text-anchor: middle; }
+.tc-svg .tc-v { fill: var(--t1); font: 600 11.5px var(--f-ui); text-anchor: middle; paint-order: stroke; stroke: var(--s1); stroke-width: 3px; }
+.tc-svg .tc-v[text-anchor="start"] { text-anchor: start; }
+.tc-svg path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.tc-svg path.tc-n { stroke: var(--brass); } .tc-svg circle.tc-n { fill: var(--brass); stroke: var(--s1); stroke-width: 2; }
+.tc-svg path.tc-m { stroke: #8FA3C0; stroke-dasharray: 5 3; } .tc-svg circle.tc-m { fill: #8FA3C0; stroke: var(--s1); stroke-width: 2; }
+.tc-svg path.tc-y { stroke: #5E6E88; stroke-dasharray: 2 3; } .tc-svg circle.tc-y { fill: #5E6E88; stroke: var(--s1); stroke-width: 2; }
+.tc-leg { justify-content: center; margin: 2px 0 6px; }
+.tc-leg .tc-l-n { background: var(--brass); } .tc-leg .tc-l-m { background: #8FA3C0; } .tc-leg .tc-l-y { background: #5E6E88; }
+.tc-t td { white-space: nowrap; }
+
+/* v5.3: escenario hipotético */
+.hy { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.hy .card-h.sub { margin: 0 0 6px; }
+.hy .card-h.sub h3 { font-size: 15px; margin: 0; display: flex; align-items: center; gap: 6px; }
+.seg.hy-pre { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 520px) { .seg.hy-pre { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 2px; } }
+.seg.hy-pre button { padding: 4px 3px; font-size: 11.5px; white-space: nowrap; }
+.hy-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.hy-f { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l l" "i u"; align-items: center; column-gap: 4px; font-size: 12px; color: var(--t2); }
+.hy-f span { grid-area: l; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hy-f input { grid-area: i; width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--t1); background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; }
+.hy-f small { grid-area: u; color: var(--t3); }

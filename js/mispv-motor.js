@@ -10,14 +10,16 @@ import * as P from './portafolio.js';
 const K = P.BLOCKS;
 export const FICHA_FECHA = '2026-10-31';
 // Tipos de modelo:
-//  div: diversificado. Renta fija colombiana = IBR + d × (TES 10a − IBR); renta fija del exterior = fondos federales +
+//  v5.3: el TES de referencia de cada producto (tesK) es el de su plazo (1, 5 o 10 años); d se reescala para conservar
+//  la volatilidad calibrada con el TES a 10 años (d × σ TES10 / σ TES del plazo).
+//  div: diversificado. Renta fija colombiana = IBR + d × (TES − IBR); renta fija del exterior = fondos federales +
 //       g × (Tesoro 10a − fondos federales); descob = % del portafolio sin cobertura cambiaria.
 //  rf:  renta fija colombiana = IBR + d × (TES 10a − IBR).
 //  co:  acciones colombianas = IBR + β × (MSCI Colombia − IBR).
 //  beta: acciones del exterior = fondos federales + β × (acciones de EE.UU. − fondos federales), sin cobertura.
 // d, g, β y descob se calibraron para que la volatilidad del modelo se parezca a la oficial (work/pv/calib*.mjs).
 const DIV = [
-  { id: 'cons', name: 'Diversificado Conservador', short: 'Conservador', grupo: 'Diversificados', kind: 'div', d: 0.05, g: 0.5, descob: 0.5, descobNota: 'informe de junio', inicio: '2005-01-01',
+  { id: 'cons', name: 'Diversificado Conservador', short: 'Conservador', grupo: 'Diversificados', kind: 'div', d: 0.05, tesK: 'co_rf1', g: 0.5, descob: 0.5, descobNota: 'informe de junio', inicio: '2005-01-01',
     cats: [['Liquidez', 39.9], ['Renta fija Colombia', 24.9], ['Renta fija desarrollados', 4.5], ['Renta fija emergentes', 29.6], ['Real Estate / FCP', 1.0]], compSrc: 'Rendición de Cuentas, jun-2026',
     comp: { co_caja: 39.9, co_rf: 25.9, us_rf: 34.1 },
     ficha: { valor: 2728858, part: 56443, com: 2.5, ext: 12.53, ret: { '1M': 11.25, '3M': 11.11, '1A': 9.01, '3A': 9.52, '5A': 8.75 }, vol: { '1A': 1.00, '3A': 1.40, '5A': 1.29 },
@@ -43,15 +45,15 @@ const DIV = [
     policy: 'Renta variable de 50 % a 70 %, local y global; renta fija local e internacional. Horizonte de largo plazo.' }
 ];
 const EXTRA = [
-  { id: 'pref', name: 'Preferente Plus', short: 'Preferente Plus', grupo: 'Renta fija', kind: 'rf', d: 0.05, descob: 0, descobNota: 'exposición cambiaria hasta 5 %', inicio: '2019-06-24',
+  { id: 'pref', name: 'Preferente Plus', short: 'Preferente Plus', grupo: 'Renta fija', kind: 'rf', d: 0.05, tesK: 'co_rf1', descob: 0, descobNota: 'exposición cambiaria hasta 5 %', inicio: '2019-06-24',
     cats: [['Renta fija Colombia (corto plazo)', 100]], compSrc: 'ficha técnica, oct-2026', comp: { co_rf: 100 },
-    model: 'Renta fija colombiana de corto plazo: IBR más 0,05 veces el movimiento del TES a 10 años.',
+    model: 'Renta fija colombiana de corto plazo: IBR más una fracción del movimiento del TES a 1 año, con la misma volatilidad que la calibración original (0,05 veces el TES a 10 años).',
     ficha: { valor: 138946, part: 17188, com: 0.60, ext: 0.02, ret: { '1M': 10.23, '3M': 12.23, '1A': 11.48, '3A': 11.37, '5A': 11.01 }, vol: { '1A': 0.59, '3A': 0.68, '5A': 0.79 },
       top: [['Ministerio de Hacienda (TES)', 30.86], ['Banco Davivienda', 18.24], ['BBVA Colombia', 12.95], ['Findeter', 9.56], ['Bogotá Distrito Capital', 5.33]] },
     policy: 'Parte corta de la curva de rendimientos en pesos, con exposición cambiaria hasta 5 %. Índice de referencia: inflación + 1 %. Corto y mediano plazo.' },
-  { id: 'eco31', name: 'Renta Fija Ecopetrol 2031', short: 'Ecopetrol 2031', grupo: 'Renta fija', kind: 'rf', d: 1.0, descob: 0, descobNota: 'en pesos; puede usar swaps de monedas', inicio: '2025-10-14', alphaFix: 0,
+  { id: 'eco31', name: 'Renta Fija Ecopetrol 2031', short: 'Ecopetrol 2031', grupo: 'Renta fija', kind: 'rf', d: 1.0, tesK: 'co_rf5', descob: 0, descobNota: 'en pesos; puede usar swaps de monedas', inicio: '2025-10-14', alphaFix: 0,
     cats: [['Bono de Ecopetrol', 98.2], ['Liquidez', 1.8]], compSrc: 'ficha técnica, oct-2026', comp: { co_rf: 98.2, co_caja: 1.8 },
-    model: 'Un bono de Ecopetrol que vence hacia 2031, modelado como el TES a 10 años (duración parecida), calibrado a la volatilidad oficial.',
+    model: 'Un bono de Ecopetrol que vence hacia 2031, modelado con el TES a 5 años (plazo parecido) y una sensibilidad calibrada a la volatilidad oficial: el diferencial de crédito de Ecopetrol lo hace más volátil que el TES.',
     ficha: { valor: 111208, part: 796, com: 1.25, ext: 0.02, ret: { '1M': 42.48, '3M': 1.07, '1A': 14.11 }, vol: { '1A': 12.41 },
       top: [['Ecopetrol (bono)', 98.19], ['Banco de la República (liquidez)', 1.79], ['Citibank (liquidez)', 0.02]] },
     policy: 'Portafolio cerrado con vencimiento: compra un bono de Ecopetrol con vencimiento hacia 2031 y lo mantiene. Aporte mínimo $1 millón; permanencia de unos 6 años. Sin índice de referencia.' },
@@ -81,7 +83,11 @@ const EXTRA = [
     policy: 'Mínimo 80 % en el iShares Bitcoin Trust (IBIT), que replica el precio del bitcoin. Índice de referencia: 95 % CME CF Bitcoin Reference Rate + 5 % COLIBR. Largo plazo.' }
 ];
 export const PV = [...DIV, ...EXTRA].map((p) => {
-  const w = K.map((k) => p.comp[k] || 0), s = w.reduce((a, b) => a + b, 0);
+  // v5.3: EM sin China en sus tres bloques y la renta fija local en el TES del plazo del producto.
+  const comp = { ...P.migrateW(p.comp, null) };
+  if (p.tesK && comp.co_rf != null) { comp[p.tesK] = (comp[p.tesK] || 0) + comp.co_rf; delete comp.co_rf; }
+  p.comp = comp;
+  const w = K.map((k) => comp[k] || 0), s = w.reduce((a, b) => a + b, 0);
   const ext = K.reduce((a, k, i) => a + (k.startsWith('co_') ? 0 : w[i]), 0);
   return { g: 0, d: 0, ...p, w: w.map((x) => x / s), ext: ext / s, h: ext > 0 ? Math.max(0, Math.min(1, 1 - p.descob / ext)) : 1 };
 });
@@ -143,12 +149,31 @@ export function parseMine(txt) {
 
 // ---------------------------------------------------------------- valores de unidad
 // Retornos diarios de los bloques para un producto, en pesos y con su cobertura.
+// Volatilidad diaria de 5 años de un bloque (para reescalar d al cambiar de plazo de TES).
+const sdMemo = new Map();
+function sdOf(RT, k) {
+  const key = `${RT.fin}|${k}`;
+  if (sdMemo.has(key)) return sdMemo.get(key);
+  const r = RT.blocks[k] && RT.blocks[k].r, n = RT.n, m = Math.min(n, 1305);
+  let s = 0, s2 = 0;
+  for (let i = n - m; i < n; i++) { s += r[i]; s2 += r[i] * r[i]; }
+  const v = Math.sqrt(Math.max(0, s2 / m - (s / m) ** 2));
+  sdMemo.set(key, v);
+  return v;
+}
+export function dEff(RT, p) {
+  const tk = p.tesK || 'co_rf';
+  if (tk === 'co_rf' || !RT.blocks[tk]) return p.d;
+  const a = sdOf(RT, 'co_rf'), b = sdOf(RT, tk);
+  return b > 0 ? p.d * a / b : p.d;
+}
 function productReturns(RT, p) {
   const R = P.baseReturns(RT, 'COP', p.h), n = RT.n;
-  const ibr = RT.blocks.co_caja.r, effr = RT.blocks.usd_caja.r, cop = RT.usdcop, ust = RT.blocks.us_rf.r, tes = RT.blocks.co_rf.r;
+  const tk = p.tesK || 'co_rf', d = dEff(RT, p);
+  const ibr = RT.blocks.co_caja.r, effr = RT.blocks.usd_caja.r, cop = RT.usdcop, ust = RT.blocks.us_rf.r, tes = RT.blocks[tk].r;
   const c = new Float64Array(n), e = new Float64Array(n);
-  for (let i = 0; i < n; i++) { c[i] = ibr[i] + p.d * (tes[i] - ibr[i]); e[i] = effr[i] + p.g * (ust[i] - effr[i]) + (1 - p.h) * cop[i] + p.h * (ibr[i] - effr[i]); }
-  const out = { ...R, co_rf: c, us_rf: e };
+  for (let i = 0; i < n; i++) { c[i] = ibr[i] + d * (tes[i] - ibr[i]); e[i] = effr[i] + p.g * (ust[i] - effr[i]) + (1 - p.h) * cop[i] + p.h * (ibr[i] - effr[i]); }
+  const out = { ...R, [tk]: c, us_rf: e };
   if (p.kind === 'co') {
     const rv = RT.blocks.co_rv.r, x = new Float64Array(n);
     for (let i = 0; i < n; i++) x[i] = ibr[i] + p.beta * (rv[i] - ibr[i]);
@@ -169,7 +194,7 @@ function productStress(RT, p) {
       const b = e.bloques[k], w = p.w[i];
       if (!w || !b || b.r == null) return;
       let x;
-      if (k === 'co_rf') x = ibr + p.d * (b.r - ibr);
+      if (k === (p.tesK || 'co_rf')) x = ibr + dEff(RT, p) * (b.r - ibr);
       else if (k === 'co_rv' && p.kind === 'co') x = ibr + p.beta * (b.r - ibr);
       else if (k.startsWith('co_')) x = b.r;
       else if (k === 'us_rf') x = effr + p.g * (b.r - effr) + (1 - p.h) * e.usdcop + p.h * carry;
@@ -261,8 +286,9 @@ function productsModel(D) {
   const rf = P.riskFree(RT, 'COP').cop;
   const muGross = PV.map((p) => {
     const v = P.valuationMu(D, RT, 'COP', p.h);
-    const m = K.map((k, i) => (v[i] != null ? v[i] : rf + (k.endsWith('_rv') ? 0.05 : k.endsWith('_rf') ? 0.01 : 0)));
-    m[K.indexOf('co_rf')] = rf + p.d * (m[K.indexOf('co_rf')] - rf);
+    const m = K.map((k, i) => (v[i] != null ? v[i] : rf + (k.endsWith('_rv') ? 0.05 : P.classOf(k) === 'rf' ? 0.01 : 0)));
+    const ti = K.indexOf(p.tesK || 'co_rf');
+    m[ti] = rf + dEff(RT, p) * (m[ti] - rf);
     if (p.kind === 'co') m[K.indexOf('co_rv')] = rf + p.beta * (m[K.indexOf('co_rv')] - rf);
     // Acciones temáticas y cripto: la rentabilidad esperada de las acciones de EE.UU., sin prima extra por su mayor riesgo.
     return K.reduce((a, k, i) => a + p.w[i] * m[i], 0);
@@ -330,7 +356,7 @@ export function mixStats(M, s) {
   const mu = s.reduce((a, x, i) => a + x * M.mu[i], 0);
   const blk = K.map((_, k) => s.reduce((a, x, i) => a + x * PV[i].w[k], 0));
   const rv = K.reduce((a, k, i) => a + (k.endsWith('_rv') ? blk[i] : 0), 0);
-  const rfx = K.reduce((a, k, i) => a + (k.endsWith('_rf') ? blk[i] : 0), 0);
+  const rfx = K.reduce((a, k, i) => a + (P.classOf(k) === 'rf' ? blk[i] : 0), 0);
   const co = s.reduce((a, x, i) => a + x * (1 - PV[i].ficha.ext / 100), 0);
   const usd = s.reduce((a, x, i) => a + x * PV[i].descob / 100, 0);
   const eps = M.stress[0].map((e, j) => ({ cod: e.cod, name: e.name, tot: s.reduce((a, x, i) => a + x * M.stress[i][j].tot, 0) }));

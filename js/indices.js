@@ -14,7 +14,9 @@ import { fmtDate } from './charts.js';
 
 const { fmt, fmtSigned } = U;
 export const HORIZONS = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['ytd', 'YTD'], ['desde', 'Desde']];
-export const SCOPES = [['global', 'Global'], ['us', 'EE.UU.'], ['eu', 'Zona euro'], ['cn', 'China'], ['em', 'EM sin China'], ['colombia', 'Colombia']];
+export const SCOPES = [['global', 'Global'], ['us', 'EE.UU.'], ['eu', 'Zona euro'], ['cn', 'China'], ['em', 'EM sin China'], ['latam', 'Latam'], ['asia', 'Asia sin China'], ['colombia', 'Colombia']];
+// v5.3: Latam y Asia sin China son subregiones de EM sin China (no entran dos veces en Global).
+export const SUB_EM = ['latam', 'asia'];
 export const scopeName = (sc) => (SCOPES.find(([v]) => v === sc) || [, 'Global'])[1];
 export const YEARS = 5;
 export const VAL_YEARS = [1, 3, 5, 10];
@@ -172,7 +174,8 @@ function windows(h, d0, S) {
 }
 
 // ---------- Valoración: componentes desde el proceso diario de datos ----------
-const VAL_REG = { us: 'us', eu: 'ez', cn: 'cn', em: 'em', colombia: 'co' };
+const VAL_REG = { us: 'us', eu: 'ez', cn: 'cn', em: 'em', latam: 'la', asia: 'as', colombia: 'co' };
+export const VAL_SUB_NAMES = { la: 'Latinoamérica', as: 'Asia sin China' };
 export const VAL_REG_NAMES = { us: 'EE.UU.', ez: 'Zona euro', cn: 'China', em: 'Emergentes sin China', co: 'Colombia' };
 function valComps(D, S, r, extra = {}, only = 'all') {
   const R = D.val && D.val.R && D.val.R[r];
@@ -186,6 +189,29 @@ function valComps(D, S, r, extra = {}, only = 'all') {
   };
   return [mk('pe', 'rv', 'Acciones'), mk('bono', 'bono', 'Bono 10 años'), mk('fx', fx, 'Moneda')].filter(Boolean)
     .filter((c) => only === 'all' || (only === 'fx' ? c.part.startsWith('fx') : c.part === only));
+}
+
+// v5.3: Asia sin China como canasta de Taiwán, Corea e India (pesos de la ficha MSCI EM Asia ex China, nov-2026).
+const AXC_W = { EWT: 44, EWY: 29.3, INDA: 22.4 };
+function asiaBasket(td) {
+  const ss = Object.keys(AXC_W).map((k) => [k, td && td[k]]).filter(([, x]) => x && x.length > 60);
+  if (ss.length < 2) return null;
+  return remember(`axc|${ss.map(([k, x]) => k + sig(x)).join('|')}`, () => {
+    const maps = ss.map(([k, x]) => [k, new Map(x)]);
+    const dates = ss[0][1].map((p) => p[0]).filter((d) => maps.every(([, m]) => m.has(d)));
+    const out = [];
+    let lvl = 100, prev = null;
+    for (const d of dates) {
+      if (prev) {
+        let num = 0, den = 0;
+        for (const [k, m] of maps) { const a = m.get(prev), b = m.get(d); if (a > 0 && b > 0) { num += AXC_W[k] * Math.log(b / a); den += AXC_W[k]; } }
+        if (den) lvl *= Math.exp(num / den);
+      }
+      out.push([d, +lvl.toFixed(4)]);
+      prev = d;
+    }
+    return out;
+  });
 }
 
 // ---------- Definición de componentes por instrumento y región ----------
@@ -208,6 +234,11 @@ function compDefs(D, S, scope, kind, only = 'all') {
       // Emergentes sin China (China tiene su propia región).
       case 'em': return [C('emxcvol', 'Volatilidad EM sin China (EMXC, 21 días)', td.EMXC, 'rvol'), C('emhy', 'Crédito emergente (HY)', f.BAMLEMHBHYCRPIOAS, 'level', false, { short: true }),
         C('emxfx', 'Monedas EM sin China débiles', D.val && D.val.R.em && D.val.R.em.fxn, 'dev', true)];
+      // v5.3: subregiones de EM sin China
+      case 'latam': return [C('ilfvol', 'Volatilidad Latinoamérica (ILF, 21 días)', td.ILF, 'rvol'), C('lacorp', 'Crédito corporativo Latinoamérica', f.BAMLEMRLCRPILAOAS, 'level', false, { short: true }),
+        C('lafx', 'Monedas de Latinoamérica débiles', D.val && D.val.R.la && D.val.R.la.fxn, 'dev', true)];
+      case 'asia': return [C('axcvol', 'Volatilidad Asia sin China (Taiwán, Corea, India; 21 días)', asiaBasket(td), 'rvol'), C('asia', 'Crédito corporativo Asia', f.BAMLEMRACRPIASIAOAS, 'level', false, { short: true }),
+        C('asfx', 'Monedas de Asia sin China débiles', D.val && D.val.R.as && D.val.R.as.fxn, 'dev', true)];
       case 'colombia': return [C('copvol', 'Volatilidad del peso (21 días)', trm, 'rvol'), C('copdev', 'Peso débil (frente a su promedio de 1 año)', trm, 'dev'),
         C('emhy', 'Crédito emergente (HY)', f.BAMLEMHBHYCRPIOAS, 'level', false, { short: true }), C('colovol', 'Volatilidad acciones (COLO, 21 días)', td.COLO, 'rvol')];
       default: return [vix, C('baa', 'Crédito corporativo (Baa)', f.BAA10Y, 'level'), C('emhy', 'Crédito emergente (HY)', f.BAMLEMHBHYCRPIOAS, 'level', false, { short: true }),
@@ -222,6 +253,8 @@ function compDefs(D, S, scope, kind, only = 'all') {
       case 'eu': return [T('sx5e', 'Euro Stoxx 50', yh['^STOXX50E']), T('ezu', 'Eurozona en dólares (EZU)', td.EZU)];
       case 'cn': return [T('mchi', 'China (MCHI)', td.MCHI), T('hsi', 'Hang Seng', yh['^HSI'])];
       case 'em': return [T('emxc', 'Emergentes sin China (EMXC)', td.EMXC), T('ilf', 'Latinoamérica (ILF)', td.ILF)];
+      case 'latam': return [T('ilf', 'Latinoamérica (ILF)', td.ILF), T('lafx', 'Monedas de Latinoamérica', D.val && D.val.R.la && D.val.R.la.fxn)];
+      case 'asia': return [T('axc', 'Asia sin China (Taiwán, Corea, India)', asiaBasket(td)), T('ewt', 'Taiwán (EWT)', td.EWT), T('ewy', 'Corea (EWY)', td.EWY), T('inda', 'India (INDA)', td.INDA)];
       case 'colombia': return [T('colo', 'Acciones (COLO)', td.COLO), T('cop', 'Peso colombiano', trm, true)];
       default: return [T('spx', 'S&P 500', f.SP500), T('ndx', 'Nasdaq 100', f.NASDAQ100), T('sx5e', 'Euro Stoxx 50', yh['^STOXX50E']),
         T('n225', 'Nikkei 225', f.NIKKEI225), T('eem', 'Emergentes (EEM)', td.EEM)];
@@ -244,6 +277,9 @@ function compDefs(D, S, scope, kind, only = 'all') {
     C('brent', 'Petróleo (Brent)', f.DCOILBRENTEU, 'level', false, { sn: 'Brent' }),
     C('emfx', 'Monedas emergentes débiles', f.DTWEXEMEGS, 'dev', false, { sn: 'Monedas EM' })];
   if (scope === 'colombia') focos.push(C('cop', 'Peso colombiano débil', trm, 'dev', false, { sn: 'Peso' }));
+  if (scope === 'colombia' && D.val && D.val.T && D.val.T.slope) focos.push(C('tescurva', 'Curva de TES 10-1 años empinada (prima de riesgo)', D.val.T.slope, 'level', false, { sn: 'Curva TES' }));
+  if (scope === 'latam' && D.val && D.val.R.la) focos.push(C('lafx', 'Monedas de Latinoamérica débiles', D.val.R.la.fxn, 'dev', true, { sn: 'Monedas Latam' }));
+  if (scope === 'asia' && D.val && D.val.R.as) focos.push(C('asfx', 'Monedas de Asia sin China débiles', D.val.R.as.fxn, 'dev', true, { sn: 'Monedas Asia' }));
   return focos;
 }
 

@@ -12,6 +12,9 @@ export function valSeries(D, k) {
   const V = D.val;
   if (!V) return null;
   if (k === 'tes') return (V.R.co && V.R.co.bono) || null;
+  // v5.3: curva de TES e inflación implícita
+  if (k === 'tes1' || k === 'tes5') return (V.T && V.T.tes[k.slice(3)]) || null;
+  if (k === 'be10' || k === 'be5') return (V.T && V.T.be[k.slice(2)]) || null;
   if (k === 'tpm') return (V.extra && V.extra.tpm) || null;
   if (k === 'emfx') return (V.R.em && V.R.em.fxn) || null;
   return null;

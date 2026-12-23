@@ -2,6 +2,9 @@
 import { esc, fmt, fmtSigned, infoNote } from './util.js';
 
 const REG = { us: 'EE.UU.', eu: 'Zona euro', cn: 'China', co: 'Colombia', em: 'EM sin China' };
+// v5.3: subregiones de EM sin China por país del evento.
+const SUBREG = { latam: ['BR', 'MX', 'CL', 'PE', 'AR'], asia: ['TW', 'KR', 'IN', 'ID', 'TH', 'MY', 'PH', 'VN'] };
+const inReg = (e, reg) => reg === 'todas' || e.region === reg || (SUBREG[reg] && e.region === 'em' && SUBREG[reg].includes(e.pais));
 const CAT = { inflacion: 'Inflación', empleo: 'Empleo', pib: 'PIB', pmi: 'PMI', tasas: 'Tasas' };
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -37,7 +40,7 @@ function sMeter(e) {
 }
 function surpSummary(C, reg, hoyK) {
   const desde = addK(hoyK, -10);
-  const evs = C.eventos.filter((e) => e.sorpresa && dayKey(bog(e.fecha)) >= desde && (reg === 'todas' || e.region === reg));
+  const evs = C.eventos.filter((e) => e.sorpresa && dayKey(bog(e.fecha)) >= desde && inReg(e, reg));
   if (!evs.length) return '';
   const regs = reg === 'todas' ? ['us', 'eu', 'cn', 'co', 'em'] : [reg];
   const rows = regs.map((r) => {
@@ -56,12 +59,12 @@ export function calendarCard(c, reg) {
   if (!C) return `<p class="muted">${c.D.status.cal && c.D.status.cal.state === 'error' ? 'No se pudo cargar el calendario: ' + esc(c.D.status.cal.msg) : 'Cargando el calendario…'}</p>`;
   const hoyK = dayKey(bog(new Date().toISOString()));
   const vista = c.S.calVista === 'res' ? 'res' : 'prox';
-  const all = C.eventos.map((e, i) => ({ ...e, i, k: dayKey(bog(e.fecha)) })).filter((e) => reg === 'todas' || e.region === reg);
+  const all = C.eventos.map((e, i) => ({ ...e, i, k: dayKey(bog(e.fecha)) })).filter((e) => inReg(e, reg));
   // Próximos: desde ayer en adelante (lo de hoy con su dato si ya salió). Resultados: los publicados de los últimos 10 días.
   const evs = vista === 'res' ? all.filter((e) => e.observado && e.k >= addK(hoyK, -10) && e.k <= hoyK).sort((a, b) => b.fecha.localeCompare(a.fecha))
     : all.filter((e) => e.k >= addK(hoyK, -1));
   const days = [...new Set(evs.map((e) => e.k))];
-  const R = [['todas', 'Todas'], ['us', 'EE.UU.'], ['eu', 'Zona euro'], ['cn', 'China'], ['co', 'Colombia'], ['em', 'EM']];
+  const R = [['todas', 'Todas'], ['us', 'EE.UU.'], ['eu', 'Zona euro'], ['cn', 'China'], ['em', 'EM'], ['latam', 'Latam'], ['asia', 'Asia'], ['co', 'Colombia']];
   const row = (e, k) => {
     const s = e.serie && C.series[e.serie];
     const right = e.observado ? `<span><b class="cal-o">${esc(ffNum(e.observado))}</b></span>${e.pronostico ? `<span>Esp. ${esc(ffNum(e.pronostico))}</span>` : ''}`
@@ -73,7 +76,7 @@ export function calendarCard(c, reg) {
   };
   const list = reg === 'em' && !all.length ? emBlock(c) : days.length ? days.map((k) => `<h3 class="cal-d${k < hoyK && vista === 'prox' ? ' past' : ''}">${esc(dayName(k))}</h3><ul class="cal">${evs.filter((e) => e.k === k).map((e) => row(e, k)).join('')}</ul>`).join('')
     : `<p class="muted">${vista === 'res' ? 'No hay datos publicados con sorpresa en los últimos 10 días para esta región.' : 'No hay publicaciones de estos indicadores en los próximos días.'}</p>`;
-  return `${seg('cal-reg', R, reg, 'Región del calendario')}
+  return `${seg('cal-reg', R, reg, 'Región del calendario').replace('class="seg sm"', 'class="seg sm cal-regs"')}
 <div class="cal-tg">${seg('cal-vista', [['prox', 'Próximos'], ['res', 'Resultados']], vista, 'Vista del calendario')}</div>
 ${surpSummary(C, reg, hoyK)}${list}${reg === 'em' && all.length ? emBlock(c) : ''}`;
 }
@@ -156,3 +159,60 @@ export function calNote(c) {
 <p><b>Sorpresa.</b> Positiva o negativa según lo que significa para la economía y los mercados (una inflación o un desempleo por encima de lo esperado es negativa; un PMI, un empleo o unas ventas por encima, positiva). Tamaño según cuántas desviaciones estándar de sus sorpresas históricas se alejó del consenso: leve (menos de 0,75), moderada (hasta 1,75) o fuerte; en las decisiones de tasas, según los puntos básicos de diferencia (hasta 10 leve, hasta 25 moderada, más fuerte). La barra muestra el dato frente al consenso (centro): a la derecha, por encima; a la izquierda, por debajo. Neto ponderado: leve 1, moderada 2, fuerte 3.</p>${C && C.nota ? `<p>${esc(C.nota)}</p>` : ''}`;
 }
 export const WIRP_NOTE = '<p>Lo que descuenta el mercado para la tasa de política de cada región. Cambio frente a la tasa de referencia de hoy: positivo = alzas, negativo = recortes.</p><p>El gráfico del cambio esperado a 12 meses acumula un dato por día desde el 1-dic-2026.</p>';
+
+// ---------------------------------------------------------------- v5.3: curva de TES
+// Curva cero cupón en pesos del Banco de la República (1, 5 y 10 años) hoy, hace un mes y hace un año; pendiente
+// (10 menos 1 año) e inflación implícita (pesos menos UVR).
+const atBack = (s, days) => {
+  if (!s || !s.length) return null;
+  const t = new Date(Date.parse(s[s.length - 1][0] + 'T00:00:00Z') - days * 864e5).toISOString().slice(0, 10);
+  let lo = 0, hi = s.length - 1;
+  if (s[0][0] > t) return null;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m][0] <= t) lo = m; else hi = m - 1; }
+  return s[lo][1];
+};
+const lastOf = (s) => (s && s.length ? s[s.length - 1] : null);
+export const TES_NOTE = '<p>Curva de rendimientos cero cupón de los TES en pesos que estima el Banco de la República (1, 5 y 10 años), con los TES más negociados del SEN para los días que aún no publica. La pendiente es la tasa a 10 años menos la de 1 año: positiva y amplia = curva empinada (el mercado pide más por prestar a largo plazo); cerca de cero o negativa = curva plana o invertida (suele anticipar recortes de tasas o menor crecimiento). La inflación implícita es la tasa en pesos menos la tasa real de los TES UVR del mismo plazo: lo que el mercado descuenta para la inflación promedio de esos años (incluye una prima de riesgo).</p>';
+export function tesCurveCard(c) {
+  const T = c.D.val && c.D.val.T;
+  if (!T || !T.tes || !T.tes['10'] || !T.tes['1'] || !T.tes['5']) return '';
+  const PL = ['1', '5', '10'];
+  const now = PL.map((p) => lastOf(T.tes[p]) && lastOf(T.tes[p])[1]);
+  if (now.some((x) => x == null)) return '';
+  const m1 = PL.map((p) => atBack(T.tes[p], 30)), y1 = PL.map((p) => atBack(T.tes[p], 365));
+  const fecha = lastOf(T.tes['10'])[0];
+  const all = [...now, ...m1, ...y1].filter((x) => x != null);
+  const lo = Math.floor(Math.min(...all) * 2) / 2 - 0.25, hi = Math.ceil(Math.max(...all) * 2) / 2 + 0.25;
+  const W = 320, H = 150, L = 34, R = 28, Tp = 14, B = 24;
+  const xOf = (p) => L + (+p - 1) / 9 * (W - L - R), yOf = (v) => Tp + (hi - v) / (hi - lo) * (H - Tp - B);
+  const ticks = []; for (let v = Math.ceil(lo * 2) / 2; v <= hi; v += 0.5) ticks.push(v);
+  const step = ticks.length > 6 ? 2 : 1;
+  const line = (ys, cls, name) => {
+    const pts = PL.map((p, i) => (ys[i] == null ? null : [xOf(p), yOf(ys[i]), ys[i], p])).filter(Boolean);
+    if (pts.length < 2) return '';
+    return `<path class="${cls}" d="M${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join('L')}"/>${pts.map(([x, y, v, p]) => `<circle class="${cls}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"><title>${name}, ${p} ${p === '1' ? 'año' : 'años'}: ${fmt(v, 2)} %</title></circle>`).join('')}`;
+  };
+  const lab = PL.map((p, i) => `<text class="tc-v" x="${(xOf(p) + (i === 0 ? 6 : 0)).toFixed(1)}" y="${(yOf(now[i]) - 9).toFixed(1)}"${i === 0 ? ' text-anchor="start"' : ''}>${fmt(now[i], 2)}</text>`).join('');
+  const svg = `<svg class="tc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Curva de TES: 1 año ${fmt(now[0], 2)} %, 5 años ${fmt(now[1], 2)} %, 10 años ${fmt(now[2], 2)} %">
+${ticks.filter((_, i) => i % step === 0).map((v) => `<line class="tc-g" x1="${L}" x2="${W - R}" y1="${yOf(v).toFixed(1)}" y2="${yOf(v).toFixed(1)}"/><text class="tc-a" x="${L - 6}" y="${(yOf(v) + 4).toFixed(1)}">${fmt(v, 1)}</text>`).join('')}
+${PL.map((p) => `<text class="tc-x" x="${xOf(p).toFixed(1)}" y="${H - 6}">${p} ${p === '1' ? 'año' : 'años'}</text>`).join('')}
+${line(y1, 'tc-y', 'Hace 1 año')}${line(m1, 'tc-m', 'Hace 1 mes')}${line(now, 'tc-n', 'Hoy')}${lab}</svg>`;
+  const pb = (a, b) => (a == null || b == null ? '—' : `${fmtSigned((a - b) * 100, 0)} pb`);
+  const tone = (a, b) => (a == null || b == null || Math.abs(a - b) < 0.05 ? 'neu' : a > b ? 'neg' : 'pos');
+  const slope = now[2] - now[0], slM = m1[2] != null && m1[0] != null ? m1[2] - m1[0] : null, slY = y1[2] != null && y1[0] != null ? y1[2] - y1[0] : null;
+  const forma = slope > 1 ? 'empinada' : slope > 0.25 ? 'con pendiente moderada' : slope > -0.25 ? 'plana' : 'invertida';
+  const camb = slM == null ? '' : Math.abs(slope - slM) < 0.1 ? 'sin cambio relevante en el último mes' : slope > slM ? `se empinó ${fmt((slope - slM) * 100, 0)} pb en el último mes` : `se aplanó ${fmt((slM - slope) * 100, 0)} pb en el último mes`;
+  const be = (p) => lastOf(T.be && T.be[p]);
+  const beRow = (p) => { const x = be(p); if (!x) return ''; const a = atBack(T.be[p], 30), b = atBack(T.be[p], 365);
+    return `<tr><th scope="row">Inflación implícita ${p} años</th><td>${fmt(x[1], 2)} %</td><td>${pb(x[1], a)}</td><td>${pb(x[1], b)}</td></tr>`; };
+  const n = infoNote('Curva de TES', TES_NOTE);
+  return `<section class="card tc"><div class="card-h"><h2>Curva de TES${n.btn}</h2><span class="badge">${esc(fechaCorta(fecha))}</span></div>${n.div}
+<p class="note pre">Curva ${esc(forma)}: 10 años ${fmt(slope * 100, 0)} pb por encima de 1 año${camb ? `; ${esc(camb)}` : ''}.</p>
+${svg}<div class="legend tc-leg"><span><i class="sw1 tc-l-n"></i>Hoy</span><span><i class="sw1 tc-l-m"></i>Hace 1 mes</span><span><i class="sw1 tc-l-y"></i>Hace 1 año</span></div>
+<table class="pf-t pf-r tc-t"><thead><tr><th></th><th>Hoy</th><th>1 mes</th><th>1 año</th></tr></thead><tbody>
+${PL.map((p, i) => `<tr><th scope="row">TES ${p} ${p === '1' ? 'año' : 'años'}</th><td>${fmt(now[i], 2)} %</td><td class="t-${tone(now[i], m1[i])}">${pb(now[i], m1[i])}</td><td class="t-${tone(now[i], y1[i])}">${pb(now[i], y1[i])}</td></tr>`).join('')}
+<tr class="sub"><th scope="row">Pendiente 10 − 1 años</th><td>${fmt(slope * 100, 0)} pb</td><td>${slM == null ? '—' : `${fmtSigned((slope - slM) * 100, 0)} pb`}</td><td>${slY == null ? '—' : `${fmtSigned((slope - slY) * 100, 0)} pb`}</td></tr>
+${beRow('5')}${beRow('10')}</tbody></table>
+<p class="note">Fuente: Banco de la República (curva cero cupón en pesos y en UVR) y SEN. Tasas que suben = precios de los TES que bajan.</p></section>`;
+}
+const fechaCorta = (d) => `${+d.slice(8, 10)} ${MES[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;

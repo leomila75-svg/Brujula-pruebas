@@ -5,14 +5,14 @@ import { riskGauge } from './charts.js';
 
 const K = P.BLOCKS;
 const DEF = { base: 'COP', tplB: 'moderado', bench: null, hB: null, rebB: 'm', port: null, hP: null, rebP: 'm', hzA: '1A', range: '3A',
-  mu: 'eq', views: [], fr: 'total', locks: [], from: '', tab: 'port', vis: 'mapa' };
+  mu: 'eq', views: [], fr: 'total', locks: [], from: '', tab: 'port', vis: 'mapa', slg: 'rv' };
 
 // ---------------------------------------------------------------- estado
 export function pfState(S) { return { ...DEF, ...(S.pf || {}) }; }
 export function pfCfg(D, S) {
   const st = pfState(S);
   const tpl = P.template(D, st.tplB === 'libre' ? 'moderado' : st.tplB);
-  const toArr = (o) => K.map((k) => (o && o[k] != null ? +o[k] : 0));
+  const toArr = (o) => { const x = P.migrateW(o, D.ret); return K.map((k) => (x && x[k] != null ? +x[k] : 0)); };
   const wb = st.bench ? toArr(st.bench) : toArr(tpl.w);
   const hb = st.hB != null ? st.hB : tpl.h;
   const wp = st.port ? toArr(st.port) : wb.slice();
@@ -204,7 +204,13 @@ function frontCard(c, cfg) {
   const act = st.fr === 'activo';
   const R = riskGaugeHtml(c, cfg, wp);
   const locks = new Set(st.locks || []);
-  const sliders = K.map((k, i) => `<li><span class="pf-slh"><label for="sl-${k}">${esc(P.SHORT[k])}</label><output id="o-${k}">${fmt(wp[i] * 100, 1)}</output><button type="button" class="pf-lock" data-act="pf-lock" data-v="${k}" aria-pressed="${locks.has(k)}" aria-label="Fijar ${esc(P.SHORT[k])}">${locks.has(k) ? LOCK_ON : LOCK_OFF}</button></span>
+  // v5.3: 16 bloques; los controles se agrupan por clase (pestañas) para que gráfica y controles quepan en un pantallazo.
+  const slg = ['rv', 'rf', 'caja'].includes(st.slg) ? st.slg : 'rv';
+  const gSum = (g) => K.reduce((a, k, i) => a + (P.classOf(k) === g ? wp[i] : 0), 0);
+  const gTabs = `<div class="seg sm pf-slg" role="group" aria-label="Clase de activo">${[['rv', 'Acciones'], ['rf', 'Renta fija'], ['caja', 'Efectivo']].map(([g, t]) =>
+    `<button type="button" data-act="pf-slg" data-v="${g}" aria-pressed="${g === slg}">${t} <b id="og-${g}">${fmt(gSum(g) * 100, 0)} %</b></button>`).join('')}</div>`;
+  const slLab = (k) => P.SHORT[k].replace(/^(Acciones|Bonos) /, '').replace('Efectivo en pesos (IBR)', 'Pesos (IBR)').replace(/^otros EM/, 'Otros EM');
+  const sliders = K.map((k, i) => `<li class="g-${P.classOf(k)}"><span class="pf-slh"><label for="sl-${k}" aria-label="${esc(P.SHORT[k])}">${esc(slLab(k))}</label><output id="o-${k}">${fmt(wp[i] * 100, 1)}</output><button type="button" class="pf-lock" data-act="pf-lock" data-v="${k}" aria-pressed="${locks.has(k)}" aria-label="Fijar ${esc(P.SHORT[k])}">${locks.has(k) ? LOCK_ON : LOCK_OFF}</button></span>
 <input type="range" class="pf-sl" id="sl-${k}" data-k="${k}" min="0" max="100" step="0.5" value="${(wp[i] * 100).toFixed(1)}"${locks.has(k) ? ' disabled' : ''}></li>`).join('');
   const viewsBtn = st.mu === 'bl' ? `<button type="button" class="btn sm ghost" data-act="pf-views">Vistas (${(st.views || []).length})</button>` : '';
   const muOpts = MU_SRC.map(([v, t]) => `<option value="${v}"${v === st.mu ? ' selected' : ''}>${esc(t)}</option>`).join('');
@@ -217,7 +223,7 @@ function frontCard(c, cfg) {
 <div class="legend pf-leg"><span><i class="dot pf-d-p"></i>Simulado</span><span><i class="dot pf-d-b"></i>Benchmark</span><span class="pf-leg-f"><i class="sw1 pf-l-f"></i>Frontera</span></div></div>
 <div class="pf-ef-st" id="pf-st">${statsTable(c, cfg, wp, F, sp, sb, R)}</div>
 </div></div>
-<div class="pf-ef-ctl"><ul class="pf-sls">${sliders}</ul>
+<div class="pf-ef-ctl">${gTabs}<ul class="pf-sls" data-g="${slg}">${sliders}</ul>
 <div class="btn-row"><button type="button" class="btn sm ghost" data-act="pf-fbtn" data-v="bench">Igual al benchmark</button><button type="button" class="btn sm ghost" data-act="pf-fbtn" data-v="undo">Volver al actual</button><button type="button" class="btn sm" data-act="pf-fbtn" data-v="front">Llevar a la frontera</button></div>
 </div></div>
 <details class="pf-more"><summary>Supuestos</summary>
@@ -355,7 +361,32 @@ function stressCard(c, cfg) {
   }).join('');
   const sn = infoNote('Escenarios de estrés', '<p>Lo que habría pasado con los pesos de hoy si se repitieran los movimientos de cada episodio (sin rebalanceo). Retorno acumulado de cada portafolio en el episodio; la última columna es la diferencia en puntos básicos.</p>');
   return `<section class="card"><div class="card-h"><h2>Escenarios de estrés${sn.btn}</h2></div>${sn.div}
-<table class="pf-t pf-r"><thead><tr><th></th><th>Simulado</th><th>Benchmark</th><th>Dif.</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+<table class="pf-t pf-r"><thead><tr><th></th><th>Simulado</th><th>Benchmark</th><th>Dif.</th></tr></thead><tbody>${rows}</tbody></table>
+${hypBlock(c, cfg)}</section>`;
+}
+// v5.3: escenario hipotético editable (pendiente de la lista de la versión 5).
+export const HYP_DEF = { tes: 0, usd: 0, eq: 0 };
+const HYP_BTNS = [['tes', 'TES +100 pb'], ['usd', 'Dólar +10 %'], ['eq', 'Acciones −20 %'], ['all', 'Todo junto']];
+function hypBlock(c, cfg) {
+  const RT = c.D.ret, st = cfg.st, sh = { ...HYP_DEF, ...(st.hyp || {}) };
+  const T = c.D.val && c.D.val.T, y10 = T && T.tes && T.tes['10'] && T.tes['10'].length ? T.tes['10'][T.tes['10'].length - 1][1] : 13;
+  const cur = Object.entries(P.HYP_PRESETS).find(([, v]) => v.tes === sh.tes && v.usd === sh.usd && v.eq === sh.eq);
+  const pre = `<div class="seg sm hy-pre" role="group" aria-label="Escenarios predefinidos">${HYP_BTNS.map(([v, t]) => `<button type="button" data-act="pf-hyp" data-v="${v}" aria-pressed="${!!cur && cur[0] === v}">${esc(t)}</button>`).join('')}</div>`;
+  const inp = (id, lab, v, unit, step) => `<label class="hy-f"><span>${lab}</span><input type="number" inputmode="decimal" class="hy-in" id="hy-${id}" data-k="${id}" step="${step}" value="${v || ''}" placeholder="0"><small>${unit}</small></label>`;
+  const form = `<div class="hy-form">${inp('tes', 'TES 10 años', sh.tes, 'pb', 25)}${inp('usd', 'Dólar/peso', sh.usd, '%', 1)}${inp('eq', 'S&amp;P 500', sh.eq, '%', 5)}</div>`;
+  const nt = infoNote('Escenario hipotético', `<p>Escribe un choque instantáneo en uno o más factores: tasa del TES a 10 años (pb), dólar frente al peso (%) y S&amp;P 500 en dólares (%). Los demás bloques se mueven según su relación histórica con esos factores (esperanza condicional con la covarianza de retornos semanales de los últimos 3 años); un factor en cero queda libre y también se mueve según esa relación. El TES a 10 años se convierte en precio con su duración y convexidad a la tasa de hoy (${fmt(y10, 2)} %). Sin rebalanceo ni causación. Es una aproximación lineal: en una crisis real las correlaciones cambian.</p>`);
+  const head = `<div class="card-h sub"><h3>Escenario hipotético${nt.btn}</h3>${sh.tes || sh.usd || sh.eq ? '<button type="button" class="btn sm ghost" data-act="pf-hyp" data-v="clear">Borrar</button>' : ''}</div>${nt.div}`;
+  if (!(sh.tes || sh.usd || sh.eq)) return `<div class="hy">${head}${pre}${form}<p class="note">Elige un escenario o escribe tus propios choques.</p></div>`;
+  const key = `hy|${RT.fin}|${st.base}|${JSON.stringify(sh)}|${(drag.w || cfg.P.w).join(',')}|${cfg.B.w.join(',')}|${cfg.P.h}|${cfg.B.h}`;
+  const R = cached(key, () => ({ p: P.hypothetical(RT, norm(drag.w || cfg.P.w), cfg.P.h, st.base, sh, y10), b: P.hypothetical(RT, norm(cfg.B.w), cfg.B.h, st.base, sh, y10) }));
+  const tesPb = sh.tes || -R.p.tes / P.tesPriceMove(100, y10).dmod * 1e4;
+  const impl = [`TES 10 años ${fmtSigned(tesPb, 0)} pb${sh.tes ? '' : ' (implícito)'}`, `dólar ${fmtSigned(R.p.cop * 100, 1)} %${sh.usd ? '' : ' (implícito)'}`, `S&amp;P 500 ${fmtSigned(R.p.eq * 100, 1)} %${sh.eq ? '' : ' (implícito)'}`];
+  const top = Object.entries(R.p.by).filter(([, v]) => Math.abs(v) > 5e-4).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])).slice(0, 3)
+    .map(([k, v]) => `${esc(P.SHORT[k])} ${pctS(v, 1)}`).join(' · ');
+  return `<div class="hy">${head}${pre}${form}
+<table class="pf-t pf-r"><thead><tr><th></th><th>Simulado</th><th>Benchmark</th><th>Dif.</th></tr></thead><tbody>
+<tr><th scope="row">Impacto inmediato<small>${top ? `Más pesan: ${top}` : ''}</small></th><td class="t-${tone(R.p.tot)}">${pctS(R.p.tot, 1)}</td><td class="t-${tone(R.b.tot)}">${pctS(R.b.tot, 1)}</td><td class="t-${tone(R.p.tot - R.b.tot)}"><b>${bp(R.p.tot - R.b.tot)}</b></td></tr></tbody></table>
+<p class="note">Movimientos: ${impl.join(' · ')}. En ${esc(st.base === 'COP' ? 'pesos' : st.base === 'USD' ? 'dólares' : 'moneda local')}, con la cobertura de cada portafolio.</p></div>`;
 }
 
 // ---------------------------------------------------------------- hojas de edición
