@@ -1680,3 +1680,8 @@ html.no-anim .splash { display: none; }
 .hy-f span { grid-area: l; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hy-f input { grid-area: i; width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--t1); background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; }
 .hy-f small { grid-area: u; color: var(--t3); }
+
+/* v5.3: mapa de región arriba en Inicio, Mercados y Riesgo (selector estándar) */
+.regbar { margin: 0 0 10px; }
+.regbar .mapsel { margin: 0; }
+@media (min-width: 700px) { .regbar .mapsel { max-width: 640px; margin: 0 auto; } }

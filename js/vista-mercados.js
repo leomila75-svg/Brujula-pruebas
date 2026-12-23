@@ -64,7 +64,6 @@ export function calendarCard(c, reg) {
   const evs = vista === 'res' ? all.filter((e) => e.observado && e.k >= addK(hoyK, -10) && e.k <= hoyK).sort((a, b) => b.fecha.localeCompare(a.fecha))
     : all.filter((e) => e.k >= addK(hoyK, -1));
   const days = [...new Set(evs.map((e) => e.k))];
-  const R = [['todas', 'Todas'], ['us', 'EE.UU.'], ['eu', 'Zona euro'], ['cn', 'China'], ['em', 'EM'], ['latam', 'Latam'], ['asia', 'Asia'], ['co', 'Colombia']];
   const row = (e, k) => {
     const s = e.serie && C.series[e.serie];
     const right = e.observado ? `<span><b class="cal-o">${esc(ffNum(e.observado))}</b></span>${e.pronostico ? `<span>Esp. ${esc(ffNum(e.pronostico))}</span>` : ''}`
@@ -76,7 +75,7 @@ export function calendarCard(c, reg) {
   };
   const list = reg === 'em' && !all.length ? emBlock(c) : days.length ? days.map((k) => `<h3 class="cal-d${k < hoyK && vista === 'prox' ? ' past' : ''}">${esc(dayName(k))}</h3><ul class="cal">${evs.filter((e) => e.k === k).map((e) => row(e, k)).join('')}</ul>`).join('')
     : `<p class="muted">${vista === 'res' ? 'No hay datos publicados con sorpresa en los últimos 10 días para esta región.' : 'No hay publicaciones de estos indicadores en los próximos días.'}</p>`;
-  return `${seg('cal-reg', R, reg, 'Región del calendario').replace('class="seg sm"', 'class="seg sm cal-regs"')}
+  return `
 <div class="cal-tg">${seg('cal-vista', [['prox', 'Próximos'], ['res', 'Resultados']], vista, 'Vista del calendario')}</div>
 ${surpSummary(C, reg, hoyK)}${list}${reg === 'em' && all.length ? emBlock(c) : ''}`;
 }
@@ -120,7 +119,11 @@ export function calSeries(c, key) {
 }
 
 // ---------------------------------------------------------------- WIRP
-export function wirpCard(c, sel) {
+// v5.3: la región la elige el mapa de arriba (Global = todas; Latam y Asia = sus países en Emergentes).
+const WIRP_REG = { us: ['us'], eu: ['eu'], cn: ['cn'], colombia: ['co'], em: ['em'], latam: ['em'], asia: ['em'] };
+const WIRP_PAIS = { latam: ['Brasil', 'México', 'Chile', 'Perú', 'Colombia'], asia: ['Taiwán', 'Corea', 'India', 'Indonesia', 'Tailandia', 'Malasia', 'Filipinas'] };
+const WIRP_H = { us: 'us', eu: 'eu', colombia: 'co', cn: 'cn' };
+export function wirpCard(c, sel, scope = 'global') {
   const W = c.D.wirp;
   if (!W) return `<p class="muted">${c.D.status.wirp && c.D.status.wirp.state === 'error' ? 'No se pudieron cargar las tasas esperadas: ' + esc(c.D.status.wirp.msg) : 'Cargando las tasas esperadas…'}</p>`;
   const R = W.regiones;
@@ -130,7 +133,9 @@ export function wirpCard(c, sel) {
     if (!x) return '';
     if (k === 'em') {
       const n = infoNote(x.nombre, `<p>${esc(x.nota)} Fuente: ${esc(x.fuente)}.</p>`);
-      return `<section class="card wirp"><div class="card-h"><h2>${esc(x.nombre)}${n.btn}</h2></div><ul class="wp">${x.paises.map((p) => `<li><span class="wp-p">${esc(p.pais)}</span><span>${p.politica != null ? fmt(p.politica, 2) + ' %' : 'sin dato'}</span><span class="wp-c">${p.mercado_1a != null ? `1 año ${fmt(p.mercado_1a, 2)} % · <b>${fmtSigned(p.cambio_pb, 0)} pb</b>` : '—'}</span></li>`).join('')}</ul>
+      const ps = WIRP_PAIS[scope] ? x.paises.filter((p) => WIRP_PAIS[scope].includes(p.pais)) : x.paises;
+      if (!ps.length) return `<p class="muted">Todavía no hay tasas esperadas para los países de ${scope === 'latam' ? 'Latam' : 'Asia sin China'}.</p>`;
+      return `<section class="card wirp"><div class="card-h"><h2>${esc(x.nombre)}${n.btn}</h2></div><ul class="wp">${ps.map((p) => `<li><span class="wp-p">${esc(p.pais)}</span><span>${p.politica != null ? fmt(p.politica, 2) + ' %' : 'sin dato'}</span><span class="wp-c">${p.mercado_1a != null ? `1 año ${fmt(p.mercado_1a, 2)} % · <b>${fmtSigned(p.cambio_pb, 0)} pb</b>` : '—'}</span></li>`).join('')}</ul>
 ${n.div}</section>`;
     }
     const us = k === 'us';
@@ -142,8 +147,8 @@ ${x.mercado.map((m) => `<tr><th scope="row">${esc(m.plazo)}</th><td>${fmt(m.tasa
 </tbody></table>${n.div}</section>`;
   };
   const H = [['us', 'EE.UU.'], ['eu', 'Zona euro'], ['co', 'Colombia'], ['cn', 'China']];
-  const hk = H.some(([v]) => v === sel) ? sel : 'us';
-  return `${['us', 'eu', 'co', 'cn', 'em'].map(reg).join('')}
+  const hk = WIRP_H[scope] || (H.some(([v]) => v === sel) ? sel : 'us');
+  return `${(WIRP_REG[scope] || ['us', 'eu', 'co', 'cn', 'em']).map(reg).join('')}
 <section class="card"><div class="card-h wrap"><h2>Cambio esperado a 12 meses</h2>${seg('wirp-h', H, hk, 'Región del gráfico')}</div>
 <div class="ichart" data-chart="wirp-h" data-v="${hk}" aria-label="Historia del cambio esperado a 12 meses"></div></section>`;
 }

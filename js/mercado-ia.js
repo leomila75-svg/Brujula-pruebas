@@ -53,7 +53,7 @@ export function withAI(L, res) {
 // «¿Por qué se movió?» (Robinhood, Google Finance, Morningstar): dos líneas de la síntesis con IA para un activo.
 // Busca la explicación en el texto vigente de cualquier región (primero Global) y la descarta si el activo hoy se
 // mueve en sentido contrario al que se explicó (el texto quedó viejo).
-const SC_ORDER = ['global', 'us', 'eu', 'cn', 'em', 'colombia'];
+const SC_ORDER = ['global', 'us', 'eu', 'cn', 'em', 'latam', 'asia', 'colombia'];
 export function whyFor(D, id, chg) {
   for (const sc of SC_ORDER) {
     const r = aiFor(D, sc);
@@ -65,6 +65,9 @@ export function whyFor(D, id, chg) {
   }
   return null;
 }
+// v5.3: en qué momento del día de Nueva York se escribió (lo marca el proceso de datos).
+const MOM = { preapertura: 'antes de la apertura', apertura: 'en la apertura', 'sesión': 'durante la sesión', cierre: 'al cierre', 'fin de semana': 'fin de semana' };
+export const aiMoment = (ai) => (ai && MOM[ai.momento]) || '';
 export function aiTime(ai) {
   const b = bogota(ai.gen);
   const h = b.getUTCHours(), m = b.getUTCMinutes();

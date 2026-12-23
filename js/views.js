@@ -6,7 +6,7 @@ import { rankedNews, HZ_TXT } from './lectura.js';
 import { roBar, roDetail } from './riskonoff.js';
 import { VAL_REG_NAMES, HORIZONS, SCOPES, scopeName, defaultFrom, hzName, perText, compSub, zoneFor, zIdx, riskTone, focoState, YEARS, VAL_YEARS, VAL_PARTS, valYears, valFx, valPart, fmtVal, wkDay, memoria, seriesFor } from './indices.js';
 import { spanishVoices, voiceLabel, pickVoice, voiceState } from './voz.js';
-import { aiTime, audioState, whyFor } from './mercado-ia.js';
+import { aiTime, aiMoment, audioState, whyFor } from './mercado-ia.js';
 import { pvModelFor, pvState } from './mispv.js';
 import { hoyLine } from './mispv-extra.js';
 import { lpCard } from './largo-plazo.js';
@@ -174,6 +174,25 @@ function scopeChips(c) {
   }).join('');
   return `<div class="mapsel" role="group" aria-label="Región">${svg}${lab}</div>`;
 }
+// v5.3 (pedido de Leonardo, 23-dic): el mapa es el selector de región estándar, arriba en Inicio, Mercados y Riesgo.
+export function regionBar(c) {
+  return `<div class="regbar" aria-label="Región elegida: ${esc(scopeName(c.ui.scope))}">${scopeChips(c)}</div>`;
+}
+// Activos de cada región en Mercados › Activos (Global = todos).
+const REG_IDS = {
+  us: ['spy', 'qqq', 'dji', 'vix', 'dgs2', 'dgs10', 'curve', 'real10', 'hy', 'broad', 'wti'],
+  eu: ['ezu', 'eurusd'], cn: ['mchi', 'copper'],
+  em: ['emxc', 'eem', 'ilf', 'ewt', 'ewy', 'inda', 'emhy', 'usdmxn', 'usdbrl'],
+  latam: ['ilf', 'usdmxn', 'usdbrl', 'emhy', 'copper'], asia: ['ewt', 'ewy', 'inda', 'eem'],
+  colombia: ['colo', 'usdcop', 'tes1', 'tes5', 'tes10', 'beco10', 'banrep', 'brent']
+};
+// Con una región elegida, «Destacados» muestra todos sus activos; las demás clases se filtran por región.
+const inScope = (c, ids) => {
+  const R = REG_IDS[c.ui.scope];
+  if (!R) return ids;
+  if (!c.ui.cls || c.ui.cls === 'todos') return R.slice();
+  return ids.filter((id) => R.includes(id));
+};
 // Valoración: las tarjetas muestran la agregada o la del activo elegido (Acciones, Bonos o Moneda).
 const vOf = (c, kind) => (kind === 'valoracion' ? c.V.valView || c.V.valoracion : c.V[kind]);
 const iOf = (c, kind) => (kind === 'valoracion' ? c.I.valView || c.I.valoracion : c.I[kind]);
@@ -223,7 +242,7 @@ ${memRow(c)}${hzSeg(c)}
 <button type="button" class="cm-btn" data-act="pillar" data-v="apetito" aria-label="Ver los componentes de la Brújula"><ul class="cms">${compRows(V, 'apetito')}</ul></button>`;
   }
   return `<section class="card bru" aria-labelledby="h-bru"><div class="card-h"><h2 id="h-bru">Brújula<span class="h-sub">Apetito por riesgo</span><button type="button" class="ib" data-act="bru" aria-label="Cómo se calcula y ponderaciones">${I.info}</button></h2></div>
-${scopeChips(c)}${body}</section>`;
+${body}</section>`;
 }
 // Hoja de la Brújula («i»): velocímetro en vivo, ponderaciones ajustables y cómo se calcula.
 export const BRU_METHOD = `<p><b>Qué mide.</b> ¿Qué tan dispuesto está el mercado a asumir riesgo? Cada componente mide aversión al riesgo: volatilidad, diferencial de crédito o monedas refugio.</p>
@@ -340,7 +359,7 @@ function speakBtn() {
 // Marca de la síntesis escrita con IA (hora de Bogotá) o, si quedó desactualizada, aviso de que se muestra la
 // lectura automática con los datos de este momento.
 function aiTag(L) {
-  if (L.ai) return `<p class="ai-tag"><span class="ai-star" aria-hidden="true">✦</span>Escrita con IA · ${esc(aiTime(L.ai))}</p>`;
+  if (L.ai) return `<p class="ai-tag"><span class="ai-star" aria-hidden="true">✦</span>Escrita con IA · ${aiMoment(L.ai) ? `${esc(aiMoment(L.ai))} · ` : ''}${esc(aiTime(L.ai))}</p>`;
   if (L.aiStale) return `<p class="ai-tag stale">${I.info}<span>Lectura automática con datos de ahora: la de IA (${esc(aiTime(L.aiStale))}) ${esc(L.aiStale.why)}. Se renueva cada hora.</span></p>`;
   return '';
 }
@@ -372,7 +391,7 @@ export function lecturaStrip(c) {
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec-strip${open ? ' open' : ''}" aria-labelledby="h-lec"><div class="ls-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
 ${roBar(L.ro)}${aiTag(L)}<button type="button" class="ls-lead" data-act="lec-toggle" aria-expanded="${open}" aria-controls="ls-more"><span class="lead">${esc(L.headline || 'Preparando El mercado hoy…')}</span><span class="ls-more-t">${open ? 'Ver menos' : 'Ver más'}${I.chev}</span></button>
-${indRow(c)}${pvLine(c, true)}<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
+${pvLine(c, true)}<div id="ls-more" class="ls-body"${open ? '' : ' hidden'}><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></div></section>`;
 }
@@ -380,7 +399,7 @@ export function lecturaCard(c) {
   const L = c.L;
   const watch = (L.watch || []).slice(0, 2).map((w) => `<li>${I.alert}<span>${esc(w)}</span></li>`).join('');
   return `<section class="card lec" aria-labelledby="h-lec"><div class="card-h"><h2 id="h-lec" class="h-icon">${I.lines}El mercado hoy<span class="lec-scope">${esc(lecScope(c, L))}</span></h2>${speakBtn()}</div>
-${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p>${indRow(c)}<p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>${pvLine(c, true)}
+${roBar(L.ro)}${aiTag(L)}<p class="lead">${esc(L.headline)}</p><p class="body">${esc(L.short || L.body || 'Sin datos suficientes todavía.')}</p>${pvLine(c, true)}
 ${watch ? `<h3 class="lec-h">Qué vigilar</h3><ul class="watch">${watch}</ul>` : ''}
 <div class="lec-foot"><button type="button" class="link block" data-act="lectura">Leer el análisis completo${I.chev}</button></div></section>`;
 }
@@ -619,9 +638,6 @@ function vixRow(c) {
 <span class="ex-n"><b>VIX</b><small>${esc(X.zone)}${X.live ? ' · en vivo' : ''}</small></span><span class="ex-v">${fmt(X.v, 1)}</span>
 ${zoneBar(X.pct, null, '')}<span class="ex-f"><small class="ex-p">pctl. ${fmt(X.pct, 0)} (5 años)</small><small class="t-${tone}">${esc(dTxt(X.delta, 1))}</small></span></a></li>`;
 }
-function scopeSeg(c) {
-  return `<div class="seg ex-sc" role="group" aria-label="Región">${SCOPES.map(([v, t]) => `<button type="button" data-act="scope" data-v="${v}" aria-pressed="${v === c.ui.scope}">${esc(t)}</button>`).join('')}</div>`;
-}
 export function execPanel(c) {
   const V = c.V.apetito, sc = c.ui.scope;
   const nt = infoNote('Estado del mercado', `<p>El tablero resume en una pantalla los indicadores de la app para la región elegida.</p>
@@ -632,7 +648,6 @@ export function execPanel(c) {
 <p class="ex-z"><button type="button" class="ex-zb" data-act="bru" aria-label="Brújula: cómo se calcula y ponderaciones"><strong class="z${zIdx(V.value)}">${esc(V.zone)}</strong></button><small class="t-${dTone('apetito', V.delta)}">${esc(deltaTxt(V, true))}</small>${V.live ? '<span class="live-tag">En vivo</span>' : ''}</p></div>`
     : `<div class="ex-g">${gauge(null, 'Brújula sin datos', 'ex')}<p class="ex-z"><small>Brújula sin datos suficientes</small></p></div>`;
   return `<section class="card exec" aria-labelledby="h-exec"><div class="card-h"><h2 id="h-exec">Estado del mercado${nt.btn}</h2><span class="h-sub">${esc(scopeName(sc))} · ${esc(hzName(c.ui.hz))}</span></div>${nt.div}
-${scopeSeg(c)}
 <div class="ex-b">${g}<ul class="ex-k">${EX_K.map(([k, t]) => exRow(c, k, t)).join('')}${vixRow(c)}</ul></div>
 ${hzSeg(c, 'apetito')}${sinceLine(c)}</section>`;
 }
@@ -643,7 +658,7 @@ function hzFromInput(c) {
 export function viewHome(c) {
   // Orden pensado para el iPad (filas parejas); en el celular, CSS reordena en una sola columna.
   // El Mapa de riesgos, los impulsores y los mercados viven en sus pestañas (Riesgo, El mercado hoy y Noticias, Mercados).
-  return `${banner(c)}${ticker(c)}${execPanel(c)}${lecturaStrip(c)}${watchCard(c)}<div class="home-grid">
+  return `${banner(c)}${ticker(c)}${regionBar(c)}${execPanel(c)}${lecturaStrip(c)}${watchCard(c)}<div class="home-grid">
 <div class="hm-s s-bru">${brujulaCard(c, { gauge: false })}</div>
 <div class="hm-s s-ins">${instCard(c, 'tendencia')}${instCard(c, 'valoracion')}</div>
 <div class="hm-s s-pul">${pulsoCard(c)}</div>
@@ -654,14 +669,17 @@ export function viewHome(c) {
 
 // ---------- Mercados ----------
 const MK_TABS = [['activos', 'Activos'], ['calendario', 'Calendario'], ['tasas', 'Tasas esperadas']];
+const CAL_REG = { global: 'todas', us: 'us', eu: 'eu', cn: 'cn', em: 'em', latam: 'latam', asia: 'asia', colombia: 'co' };
 export function viewMarkets(c) {
   const mk = MK_TABS.some(([v]) => v === c.S.mk) ? c.S.mk : 'activos';
   const tabs = `<div class="seg mk" role="group" aria-label="Sección de Mercados">${MK_TABS.map(([v, t]) => `<button type="button" data-act="mk" data-v="${v}" aria-pressed="${v === mk}">${esc(t)}</button>`).join('')}</div>`;
-  if (mk === 'calendario') { const n = infoNote('Calendario', calNote(c)); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${calendarCard(c, c.S.calReg || 'todas')}`; }
-  if (mk === 'tasas') { const n = infoNote('Tasas esperadas', WIRP_NOTE); return `<h1 class="page-h">Mercados${n.btn}</h1>${n.div}${tabs}${wirpCard(c, c.S.wirpH || 'us')}${tesCurveCard(c)}`; }
+  const map = regionBar(c), sc = c.ui.scope;
+  if (mk === 'calendario') { const n = infoNote('Calendario', calNote(c)); return `<h1 class="page-h">Mercados${n.btn}<small>${esc(scopeName(sc))}</small></h1>${n.div}${map}${tabs}${calendarCard(c, CAL_REG[sc] || 'todas')}`; }
+  if (mk === 'tasas') { const n = infoNote('Tasas esperadas', WIRP_NOTE); return `<h1 class="page-h">Mercados${n.btn}<small>${esc(scopeName(sc))}</small></h1>${n.div}${map}${tabs}${wirpCard(c, c.S.wirpH || 'us', sc)}${sc === 'global' || sc === 'colombia' ? tesCurveCard(c) : ''}`; }
   const mn = infoNote('Mercados', '<p>S&amp;P 500 y Nasdaq 100: índice durante la sesión de Nueva York y futuro E-mini fuera de ella. Euro Stoxx 50 y Nikkei 225: índice local. China, Emergentes, Latinoamérica y Colombia: ETF de EE.UU., con precio de preapertura desde las 4:00 de Nueva York.</p><p>Fuentes: Yahoo Finance y Finnhub.</p>');
-  const ids = idsFor(c, c.ui.cls);
-  return `<h1 class="page-h">Mercados${mn.btn}</h1>${mn.div}${tabs}${chips(c.ui.cls, favs(c).length > 0)}
+  const ids = c.ui.cls === 'fav' ? idsFor(c, c.ui.cls) : inScope(c, idsFor(c, c.ui.cls));
+  const none = !ids.length ? `<p class="muted">Sin activos de esta clase para ${esc(scopeName(sc))}. Elige otra clase o Global en el mapa.</p>` : '';
+  return `<h1 class="page-h">Mercados${mn.btn}<small>${esc(scopeName(sc))}</small></h1>${mn.div}${map}${tabs}${chips(c.ui.cls, favs(c).length > 0)}${none}
 <ul class="rows">${ids.map((id) => {
     const q = c.q(id);
     return `<li><a class="row" href="#activo-${id}"><span class="row-n"><b>${esc(q.it.name)}</b><small>${esc(q.it.sub)} · ${esc(asOfText(q))}</small></span>${spark(q.spark, q.tone, 64, 26)}<span class="row-v"><b>${esc(q.valueText)}</b><span class="t-${q.tone}">${esc(q.chgText)}</span></span></a></li>`;
@@ -676,7 +694,7 @@ function compCard(c, kind) {
 <p class="note pre">${esc(K.q)} Nivel de hoy; cambio ${esc(perText(V.horizon, V).cmp)}.</p>${kind === 'valoracion' ? valSel(c) : ''}<ul class="cms">${compRows(V, kind)}</ul>${V.note ? `<p class="note">${esc(V.note)}</p>` : ''}</section>`;
 }
 export function viewRisk(c) {
-  return `<h1 class="page-h">Riesgo<small>${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))}</small></h1>${scopeChips(c)}${hzSeg(c, 'riesgo')}
+  return `<h1 class="page-h">Riesgo<small>${esc(scopeName(c.ui.scope))} · ${esc(hzName(c.ui.hz))}</small></h1>${regionBar(c)}${hzSeg(c, 'riesgo')}
 ${mapaCard(c, true)}${regimeCard(regimeOf(c.D.ret))}`;
 }
 
