@@ -42,7 +42,7 @@ export function pvState(S) {
   const tx = st.tx || {};
   return { cli, metas: list, sel, mp: g.mp != null ? +g.mp : -1, gname: g.n || 'Meta',
     tx: { ing: +tx.ing > 0 ? +tx.ing : 15e6, apo: tx.apo != null ? +tx.apo : 2e6, otr: tx.otr != null ? +tx.otr : 0 }, tab: PV_TABS.some(([v]) => v === st.tab) ? st.tab : 'res', per: PERIODS.some(([v]) => v === st.per) ? st.per : '1A',
-    amt: +st.amt > 0 ? +st.amt : 10e6, alloc, add: Array.isArray(st.add) ? st.add.filter((i) => PV[i]) : [],
+    amt: +st.amt > 0 ? +st.amt : 10e6, alloc, add: Array.isArray(st.add) ? st.add.filter((i) => PV[i]) : [], modo: st.modo === 'apo' ? 'apo' : 'pv',
     goal: +g.goal > 0 ? +g.goal : cli.meta.goal, years: +g.years > 0 ? +g.years : cli.meta.years, monthly: g.monthly != null ? +g.monthly : cli.meta.monthly,
     hide: !!st.hide, demo: !!st.demo };
 }
@@ -204,24 +204,90 @@ export function pvShown(M, st) {
   if (!set.size) PV.forEach((p, i) => { if (p.grupo === 'Diversificados') set.add(i); });
   return [...set].sort((a, b) => a - b);
 }
+// 24-dic: dos formas de simular. «Todo mi PV»: las barras son la composición de todo el saldo (traslados entre
+// portafolios), y cada movimiento cambia el riesgo y la rentabilidad. «Un aporte»: las barras reparten solo el aporte
+// nuevo (con saldos grandes el cambio es pequeño; por eso cada cifra muestra cuánto cambió).
 export function simCalc(M, st) {
+  if (st.modo !== 'apo') {
+    const alloc = st.alloc || M.share.map((x) => x * 100);
+    const s = alloc.reduce((a, b) => a + b, 0) || 1, a = alloc.map((x) => x / s);
+    const after = a.map((x) => x * M.total), mov = after.reduce((t, x, i) => t + Math.max(0, x - M.saldo[i]), 0);
+    return { a, after, T: M.total, mov, X0: mixStats(M, M.share), X1: mixStats(M, a), w1: a };
+  }
   const alloc = st.alloc || M.share.map((x) => x * 100);
   const s = alloc.reduce((a, b) => a + b, 0) || 1, a = alloc.map((x) => x / s);
   const after = M.saldo.map((x, i) => x + st.amt * a[i]), T = after.reduce((x, y) => x + y, 0);
-  return { a, after, T, X0: mixStats(M, M.share), X1: mixStats(M, after.map((x) => x / T)) };
+  const w1 = after.map((x) => x / T);
+  return { a, after, T, X0: mixStats(M, M.share), X1: mixStats(M, w1), w1 };
 }
+// Frontera eficiente de los 10 portafolios (sin cortos, suma 100 %), con la rentabilidad esperada y las covarianzas del
+// modelo de Mis PV. «Eficiencia»: qué parte de la rentabilidad de la frontera con el mismo riesgo logra la mezcla.
+const memoFr = new WeakMap();
+export function pvFrontier(M) {
+  if (memoFr.has(M)) return memoFr.get(M);
+  const cap = PV.map(() => 1), F0 = P.frontier(M.S, M.mu, cap).map((q) => ({ x: q.sd, y: q.mu, w: q.w }));
+  F0.sort((a, b) => a.x - b.x);
+  // Solo la parte eficiente (rentabilidad creciente con el riesgo) y sin puntos repetidos.
+  const F = [];
+  for (const q of F0) { const l = F[F.length - 1]; if (!l || (q.x - l.x > 0.0005 && q.y > l.y + 1e-5)) F.push(q); }
+  const out = { F, cap };
+  memoFr.set(M, out);
+  return out;
+}
+export function effOf(M, w) {
+  const { F, cap } = pvFrontier(M), X = mixStats(M, w);
+  const wf = P.toFrontier(M.S, M.mu, cap, X.vol), Xf = mixStats(M, wf);
+  const muF = Math.max(Xf.mu, X.mu);
+  return { X, wf, Xf, gap: muF - X.mu, eff: muF > 0 ? Math.min(1, X.mu / muF) : null, F };
+}
+const dlt = (d, k = 100, dec = 1, unit = '') => {
+  if (d == null || !isFinite(d) || Math.abs(d * k) < Math.pow(10, -dec) / 2) return '';
+  return ` <i class="pv-dl ${d > 0 ? 'up' : 'dn'}">${d > 0 ? '▲' : '▼'}${fmt(Math.abs(d * k), dec)}${unit}</i>`;
+};
 export function simTop(M, st) {
-  const R = simCalc(M, st), A1 = align(R.X1.step, st.cli.perfil);
-  const row = (t, a, b) => `<tr><th scope="row">${t}</th><td>${a}</td><td>${b}</td></tr>`;
-  return `<div class="pv-sim-g">${gaugeOf(R.X1, R.X0, `Nivel de riesgo después del aporte: ${R.X1.step ? R.X1.step.label : ''}`)}
+  const R = simCalc(M, st), A1 = align(R.X1.step, st.cli.perfil), E0 = effOf(M, M.share), E1 = effOf(M, R.w1);
+  const row = (t, a, b, d) => `<tr><th scope="row">${t}</th><td>${a}</td><td>${b}${d || ''}</td></tr>`;
+  const w = (X) => X.worst && X.worst.tot;
+  const apo = st.modo === 'apo';
+  return `<div class="pv-sim-g">${gaugeOf(R.X1, R.X0, `Nivel de riesgo ${apo ? 'después del aporte' : 'con la mezcla simulada'}: ${R.X1.step ? R.X1.step.label : ''}`)}
 <p class="pv-al sm al-${A1.k}"><span>${ALIGN_IC[A1.k]}</span><b>${esc(A1.t)}</b></p></div>
-<table class="pf-stt pv-stt"><thead><tr><th></th><th scope="col"><i class="dot pv-d0"></i>Hoy</th><th scope="col"><i class="dot pv-d1"></i>Después</th></tr></thead><tbody>
-${row('Saldo', money(M.total), money(R.T))}
-${row('Rent. esp.', pct(R.X0.mu), pct(R.X1.mu))}
-${row('Volatilidad', pct(R.X0.vol), pct(R.X1.vol))}
-${row(`Peor caída`, pctS(R.X0.worst && R.X0.worst.tot, 0), pctS(R.X1.worst && R.X1.worst.tot, 0))}
-${row('% renta var.', pct(R.X0.rv, 0), pct(R.X1.rv, 0))}
-${row('% USD s/cub.', pct(R.X0.usd, 0), pct(R.X1.usd, 0))}</tbody></table>`;
+<table class="pf-stt pv-stt"><thead><tr><th></th><th scope="col"><i class="dot pv-d0"></i>Hoy</th><th scope="col"><i class="dot pv-d1"></i>${apo ? 'Después' : 'Simulado'}</th></tr></thead><tbody>
+${apo ? row('Saldo', money(M.total), money(R.T)) : row('A trasladar', '—', money(R.mov))}
+${row('Rent. esp.', pct(R.X0.mu), pct(R.X1.mu), dlt(R.X1.mu - R.X0.mu))}
+${row('Volatilidad', pct(R.X0.vol), pct(R.X1.vol), dlt(R.X1.vol - R.X0.vol))}
+${row('Peor caída', pctS(w(R.X0), 0), pctS(w(R.X1), 0), dlt(w(R.X1) - w(R.X0), 100, 0))}
+${row('% renta var.', pct(R.X0.rv, 0), pct(R.X1.rv, 0), dlt(R.X1.rv - R.X0.rv, 100, 0))}
+${row('% USD s/cub.', pct(R.X0.usd, 0), pct(R.X1.usd, 0), dlt(R.X1.usd - R.X0.usd, 100, 0))}
+${row('Eficiencia', pct(E0.eff, 0), pct(E1.eff, 0), dlt(E1.eff - E0.eff, 100, 0))}</tbody></table>`;
+}
+// Optimizador: dónde queda la mezcla simulada frente a la frontera y si el cambio la vuelve más o menos eficiente.
+export function effTop(M, st) {
+  const R = simCalc(M, st), E0 = effOf(M, M.share), E1 = effOf(M, R.w1), F = E1.F;
+  const W = 340, H = 128, L = 38, Rr = 10, T = 10, B = 22;
+  const pts = [...F, { x: E0.X.vol, y: E0.X.mu }, { x: E1.X.vol, y: E1.X.mu }];
+  const x1 = Math.max(...pts.map((q) => q.x)) * 1.08 || 0.1;
+  let y0 = Math.min(...pts.map((q) => q.y)), y1 = Math.max(...pts.map((q) => q.y));
+  const pad = (y1 - y0) * 0.12 || 0.005; y0 -= pad; y1 += pad;
+  const sx = (v) => L + v / x1 * (W - L - Rr), sy = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  const tick = (v) => `${fmt(v * 100, 0)}%`;
+  const gy = [0, 0.5, 1].map((f) => y0 + f * (y1 - y0)), gx = [0, 0.3, 0.6].map((f) => f * x1);
+  const path = 'M' + F.map((q) => `${sx(q.x).toFixed(1)} ${sy(q.y).toFixed(1)}`).join('L');
+  const dot = (x, y, cls, r) => `<circle cx="${sx(x).toFixed(1)}" cy="${sy(y).toFixed(1)}" r="${r}" class="${cls}"/>`;
+  const gapLine = E1.gap > 0.0005 ? `<line x1="${sx(E1.X.vol).toFixed(1)}" x2="${sx(E1.X.vol).toFixed(1)}" y1="${sy(E1.X.mu).toFixed(1)}" y2="${sy(E1.Xf.mu).toFixed(1)}" class="pv-gap"/>` : '';
+  const svg = `<svg class="tm-fr pv-fr" viewBox="0 0 ${W} ${H}" role="img" aria-label="Frontera eficiente de los portafolios: hoy, simulado y la mezcla eficiente con el mismo riesgo">
+${gy.map((v) => `<line x1="${L}" x2="${W - Rr}" y1="${sy(v).toFixed(1)}" y2="${sy(v).toFixed(1)}" class="c-grid"/><text x="${L - 4}" y="${(sy(v) + 3.5).toFixed(1)}" class="c-ylab" text-anchor="end">${fmt(v * 100, 1)}%</text>`).join('')}
+${gx.map((v, k) => `<text x="${sx(v).toFixed(1)}" y="${H - 6}" class="c-xlab" text-anchor="${k ? 'middle' : 'start'}">${tick(v)}</text>`).join('')}
+<path d="${path}" class="tm-front"/>${gapLine}${dot(E1.Xf.vol, E1.Xf.mu, 'pv-pf', 4.5)}${dot(E0.X.vol, E0.X.mu, 'tm-p0', 4.5)}${dot(E1.X.vol, E1.X.mu, 'tm-p1', 5.5)}
+<text x="${W - Rr}" y="${H - 6}" class="c-xlab" text-anchor="end">volatilidad</text><text x="${L + 2}" y="${T + 8}" class="c-xlab">rent. esperada</text></svg>`;
+  const d = E1.eff - E0.eff, dv = E1.X.vol - E0.X.vol;
+  const k = Math.abs(d) < 0.005 ? 'neu' : d > 0 ? 'pos' : 'neg';
+  const verb = k === 'neu' ? 'igual de eficiente que hoy' : k === 'pos' ? 'más eficiente que hoy' : 'menos eficiente que hoy';
+  const riesgo = Math.abs(dv) < 0.0005 ? 'con el mismo riesgo' : dv > 0 ? `con más riesgo (${fmtSigned(dv * 100, 1)} pp de volatilidad)` : `con menos riesgo (${fmtSigned(dv * 100, 1)} pp de volatilidad)`;
+  const mix = E1.wf.map((x, i) => ({ x, i })).filter((q) => q.x >= 0.03).sort((a, b) => b.x - a.x).slice(0, 4)
+    .map((q) => `<li><i class="pv-dot pv-c${q.i}"></i>${esc(PV[q.i].short)} <b>${fmt(q.x * 100, 0)} %</b></li>`).join('');
+  return `<div class="pv-efg"><div>${svg}<div class="legend tm-lg2"><span><i class="dot tm-p0"></i>Hoy</span><span><i class="dot tm-p1"></i>Simulado</span><span><i class="dot pv-pf"></i>Eficiente con tu riesgo</span><span><i class="sw1 tm-fl"></i>Frontera</span></div></div><div>
+<p class="pv-ef e-${k}"><b>La mezcla simulada es ${verb}</b> ${riesgo}: logra el ${pct(E1.eff, 0)} de la rentabilidad esperada de la frontera con su mismo riesgo (hoy, el ${pct(E0.eff, 0)})${E1.gap > 0.0005 ? `; le faltan ${fmt(E1.gap * 100, 1)} pp` : ''}.</p>
+<p class="pv-efm"><small>Con ese riesgo (${pct(E1.Xf.vol)}), la frontera combina:</small></p><ul class="pv-efl">${mix}</ul></div></div>`;
 }
 function taxCard(st) {
   const n = infoNote('Beneficio tributario', TAX_NOTE);
@@ -232,18 +298,23 @@ function taxCard(st) {
 <p class="note">Estimación con las reglas tributarias de 2026 para un asalariado residente. No es una asesoría tributaria.</p></section>`;
 }
 function simular(c, M, st) {
-  const R = simCalc(M, st), shown = pvShown(M, st);
+  const R = simCalc(M, st), shown = pvShown(M, st), apo = st.modo === 'apo';
   const sl = shown.map((i, j) => { const p = PV[i]; return `<li><span class="pf-slh"><label for="pvs-${i}"><i class="pv-dot pv-c${i}"></i>${esc(p.short)}</label><output id="pvo-${i}">${fmt(R.a[i] * 100, 0)} %</output></span>
 <input type="range" class="pv-sl" id="pvs-${i}" data-i="${i}" data-j="${j}" min="0" max="100" step="1" value="${Math.round(R.a[i] * 100)}"></li>`; }).join('');
   const more = PV.map((p, i) => ({ p, i })).filter(({ i }) => !shown.includes(i)).map(({ p, i }) => `<button type="button" class="chip" data-act="pv-add" data-v="${i}">+ ${esc(p.short)}</button>`).join('');
-  const n = infoNote('Simular un aporte', '<p>Reparte un aporte nuevo entre los portafolios y mira, antes de hacerlo, cómo cambian el nivel de riesgo, la rentabilidad esperada, la volatilidad, la peor caída en estrés y la exposición a acciones y al dólar. Con «+» agregas un portafolio que no tienes. El velocímetro muestra el resultado (triángulo) y la situación de hoy (punto gris). Es una simulación informativa, no una recomendación.</p>');
-  return `<section class="card pv-sim"><div class="pv-sim-h"><h2>¿Dónde pongo mi próximo aporte?${n.btn}</h2></div>${n.div}
+  const n = infoNote('Simular cambios', '<p><b>Todo mi PV:</b> las barras son la composición de todo tu saldo; al moverlas simulas traslados entre portafolios. <b>Un aporte:</b> las barras reparten solo un aporte nuevo; con saldos grandes el cambio es pequeño. En los dos casos ves cómo cambian el nivel de riesgo, la rentabilidad esperada, la volatilidad, la peor caída en estrés, la exposición a acciones y al dólar, y la eficiencia (▲▼: cuánto cambió frente a hoy). Con «+» agregas un portafolio que no tienes. El velocímetro muestra el resultado (triángulo) y la situación de hoy (punto gris). Es una simulación informativa, no una recomendación.</p>');
+  const en = infoNote('Eficiencia', '<p>La frontera eficiente es la mejor rentabilidad esperada que se puede lograr combinando los 10 portafolios para cada nivel de volatilidad (sin posiciones en contra y sumando 100 %). La eficiencia es qué parte de esa rentabilidad logra tu mezcla con su mismo riesgo: 100 % es estar en la frontera. Usa las rentabilidades esperadas y las volatilidades del modelo de Mis PV, sin comisiones ni montos mínimos. Es una referencia matemática, no una recomendación: no considera tus objetivos, tu horizonte ni la liquidez de cada portafolio.</p>');
+  const modo = `<div class="seg sm pv-modo" role="group" aria-label="Qué simular"><button type="button" data-act="pv-modo" data-v="pv" aria-pressed="${!apo}">Todo mi PV</button><button type="button" data-act="pv-modo" data-v="apo" aria-pressed="${apo}">Un aporte</button></div>`;
+  return `<section class="card pv-sim"><div class="pv-sim-h"><h2>${apo ? '¿Dónde pongo mi próximo aporte?' : '¿Y si cambio mi mezcla?'}${n.btn}</h2>${modo}</div>${n.div}
 <div class="pv-sim-top" id="pv-sim-top">${simTop(M, st)}</div>
-<div class="pv-amt"><label for="pv-amt">Aporte</label><output id="pv-amto">${money(st.amt)}</output>
-<input type="range" id="pv-amt" min="500000" max="100000000" step="500000" value="${st.amt}"></div>
+${apo ? `<div class="pv-amt"><label for="pv-amt">Aporte</label><output id="pv-amto">${money(st.amt)}</output>
+<input type="range" id="pv-amt" min="500000" max="100000000" step="500000" value="${st.amt}"></div>` : '<p class="pv-slt"><small>Composición de todo tu PV (suma 100 %)</small></p>'}
 <ul class="pf-sls pv-sls">${sl}</ul>
 ${more ? `<p class="pv-oth pv-add"><small>Agregar:</small>${more}</p>` : ''}
-<div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="hoy">Como la mezcla de hoy</button><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="igual">Repartir igual</button></div></section>${taxCard(st)}`;
+<div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="hoy">Como la mezcla de hoy</button><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="igual">Repartir igual</button></div></section>
+<section class="card pv-eff"><div class="pv-sim-h"><h2>¿Más o menos eficiente?${en.btn}</h2></div>${en.div}
+<div id="pv-eff-top">${effTop(M, st)}</div>
+<div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-eff">Probar la mezcla eficiente con este riesgo</button></div></section>${taxCard(st)}`;
 }
 
 // ---------------------------------------------------------------- Metas

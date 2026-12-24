@@ -16,7 +16,7 @@ import { VAPID_PUBLIC } from './config.js';
 import { snapshot, dismissSince } from './visita.js';
 import { viewPortfolio, cumSeries, editSheet, viewsSheet, pfCfg, pfState, frontierData, frontSvg, kpis, kpisAll, moveSlider, drag, riskGaugeHtml, statsTable, statsNote, frontH } from './vista-portafolio.js';
 import * as PF from './portafolio.js';
-import { viewMisPV, viewPvReport, pvState, simTop, goalTop, goalWhatIf, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide, PERFIL } from './mispv.js';
+import { viewMisPV, viewPvReport, pvState, simTop, effTop, simCalc, effOf, goalTop, goalWhatIf, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide, PERFIL } from './mispv.js';
 import { quizSheet, taxTop } from './mispv-extra.js';
 import { PV, parseMine } from './mispv-motor.js';
 import { viewTaylor, tmState, tmModel, estTop, tmCumSeries } from './taylor.js';
@@ -362,6 +362,16 @@ document.addEventListener('click', async (e) => {
   else if (act === 'tm-per') { setTm({ per: v }); render(); }
   else if (act === 'tm-mode') { setTm({ mode: v }); render(); }
   else if (act === 'tm-reset') { setTm({ w: null }); tmDraft = v === 'bench' ? [5, 40, 25, 5, 25] : null; if (tmDraft) setTm({ w: tmDraft.map((x) => x / 100) }); tmDraft = null; render(); }
+  else if (act === 'pv-modo') { setPv({ modo: v, alloc: null }); pvDraft = null; render(); }
+  else if (act === 'pv-eff') {
+    const c = ctx(), M = pvModelFor(c);
+    if (M) {
+      const st = pvState(c.S), R = simCalc(M, st), E = effOf(M, R.w1);
+      const a = E.wf.map((x) => Math.round(x * 1000) / 10), add = PV.map((_, i) => i).filter((i) => a[i] > 0 && !M.held[i]);
+      setPv({ modo: 'pv', alloc: a, add: [...new Set([...st.add, ...add])] }); pvDraft = null; render();
+      toast('Mezcla de la frontera con el mismo riesgo. Es una referencia, no una recomendación.');
+    }
+  }
   else if (act === 'pv-add') { const st = pvState(settings.get()); if (!st.add.includes(+v)) setPv({ add: [...st.add, +v] }); pvDraft = null; render(); }
   else if (act === 'pv-cli') { openSheet(clientSheet(ctx()), null); }
   else if (act === 'pv-pick') { setPv({ cli: v, alloc: null, add: [] }); pvDraft = null; closeSheet(); render(); }
@@ -670,11 +680,14 @@ function pvLive(el) {
     sl.forEach((x, j) => { if (x !== el) x.value = String(Math.round(pvDraft[j])); const o = $('#pvo-' + x.dataset.i); if (o) o.textContent = `${Math.round(pvDraft[j])} %`; });
     const amt = +($('#pv-amt') || {}).value || st.amt;
     $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt, alloc: pvFull(sl, pvDraft) });
+    const ef = $('#pv-eff-top'); if (ef) ef.innerHTML = effTop(M, { ...st, amt, alloc: pvFull(sl, pvDraft) });
     return true;
   }
   if (el.id === 'pv-amt') {
     $('#pv-amto').textContent = money(+el.value);
-    $('#pv-sim-top').innerHTML = simTop(M, { ...st, amt: +el.value, alloc: pvDraft ? pvFull([...document.querySelectorAll('.pv-sl')], pvDraft) : st.alloc });
+    const st2 = { ...st, amt: +el.value, alloc: pvDraft ? pvFull([...document.querySelectorAll('.pv-sl')], pvDraft) : st.alloc };
+    $('#pv-sim-top').innerHTML = simTop(M, st2);
+    const ef = $('#pv-eff-top'); if (ef) ef.innerHTML = effTop(M, st2);
     return true;
   }
   if (el.classList.contains('pvt')) {
@@ -865,7 +878,7 @@ function route() {
   render();
   animateRoute(ui.route);
   window.scrollTo(0, 0);
-  if (ui.route === 'utilidades') loadUt(false, update);   // sectores y acciones: solo al entrar
+  if (ui.route === 'utilidades' || ui.route === 'valoracion') loadUt(false, update);   // sectores y acciones: solo al entrar (Valoración › activos de la región)
   if (ui.route === 'portafolio' && pfState(settings.get()).tab === 'efic') fitEfic();
 }
 window.addEventListener('hashchange', route);

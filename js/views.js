@@ -10,6 +10,7 @@ import { aiTime, aiMoment, audioState, whyFor } from './mercado-ia.js';
 import { pvModelFor, pvState } from './mispv.js';
 import { hoyLine } from './mispv-extra.js';
 import { lpCard } from './largo-plazo.js';
+import { assetsCard } from './vista-valoracion.js';
 import { sinceLine } from './visita.js';
 import { MAP_W, MAP_H, MAP_PATHS, MAP_LABELS } from './mapa-datos.js';
 import { regimeOf, regimeCard } from './regimen.js';
@@ -792,7 +793,7 @@ export function pillarSheet(c, kind, opt = {}) {
 ${kind === 'valoracion' && !opt.noSel ? valSel(c) : ''}
 <div class="fig sm" data-chart="inst" data-kind="${chartKind(kind)}"></div>
 <h3 class="lec-h">Componentes hoy · flecha: cambio ${esc(perText(V.horizon, V).cmp)}</h3><ul class="cms">${compRows(V, kind)}</ul>
-${kind === 'valoracion' && V.scope !== 'global' ? valHist(c, V) : ''}
+${kind === 'valoracion' && V.scope !== 'global' && !opt.noHist ? valHist(c, V) : ''}
 ${opt.noSel ? '' : `<p class="muted sm">${esc(EXPL[kind])}${V.note ? ' ' + esc(V.note) : ''}</p>`}`;
 }
 // Selectores de Valoración: ventana del percentil y moneda nominal o real.
@@ -1088,7 +1089,7 @@ export function utHead(title, btn, sub, cur = 'ut') {
 export function viewValuation(c) {
   const G = c.G, Gv = G && (G.V.valView || G.V.valoracion), vp = valPart(c.S), y = valYears(c.S), sel = c.ui.scope;
   const nt = infoNote('Valoración', `${methodPara('Valoración')}<p>${esc(EXPL.valoracion)}</p><p><b>Comparar con.</b> Cada parte se ubica como percentil de su propia historia en los últimos 1, 3, 5 o 10 años: 0 = lo más barato del período, 100 = lo más caro. Una ventana corta compara con el régimen reciente; una larga, con el ciclo completo.</p><p><b>Global</b> = promedio de las regiones ponderado por capitalización bursátil (MSCI). Las partes de cada región son las de hoy; el puntaje de la región es el del período elegido.</p>`);
-  const head = `${utHead('Valoración', nt.btn, `Frente a los últimos ${y} ${y === 1 ? 'año' : 'años'} · ${esc(hzName(c.ui.hz))}`, 'val')}${nt.div}${valSel(c)}`;
+  const head = `${utHead('Valoración', nt.btn, `${esc(scopeName(sel))} · frente a los últimos ${y} ${y === 1 ? 'año' : 'años'} · ${esc(hzName(c.ui.hz))}`, 'val')}${nt.div}${regionBar(c)}${valSel(c)}`;
   if (!Gv || Gv.value == null) return `${head}${valEmpty(c, Gv)}`;
   const zcell = (v) => (v == null ? '<span class="vr-c na">—</span>' : `<span class="vr-c z${zIdx(v)}">${fmt(v, 0)}</span>`);
   const bar = (v) => `<span class="vr-bar" aria-hidden="true"><i class="z${zIdx(v)}" style="width:${v == null ? 0 : Math.max(2, Math.round(v))}%"></i></span>`;
@@ -1107,11 +1108,14 @@ export function viewValuation(c) {
     .concat(Gv.comps.flatMap((x) => [row(GRP_SCOPE[x.grp] || 'global', GRP_SCOPE[x.grp] ? scopeName(GRP_SCOPE[x.grp]) : x.sn, x.v, partsOf(x))]
       .concat(x.grp === 'em' ? [subRow('latam'), subRow('asia')] : []))).join('');
   const cols = vp === 'all' ? '<span class="vr-ph"><span>Acc.</span><span>Bonos</span><span>Mon.</span></span>' : '';
-  return `${head}
-<section class="card val-reg"><div class="card-h"><h2>Por región</h2>${cols}</div>
+  // v5.3 p22 (24-dic): el mapa es el selector de región, como en Inicio, Mercados y Riesgo; debajo, el puntaje de la
+  // región y sus activos en filas (en Global, las regiones; en cada región, sus sectores y mayores empresas).
+  const regs = `<section class="card val-reg"><div class="card-h"><h2>Por región</h2>${cols}</div>
 <ul class="vr">${rows}</ul>
 <div class="zb-lab vr-zl" aria-hidden="true"><span>Barata</span><span>Neutral</span><span>Exigente</span></div>
-<p class="note">Toca una región para ver su detalle. ${vp === 'all' ? 'Las partes son las de hoy.' : ''}</p></section>
-<section class="card val-det">${pillarSheet(c, 'valoracion', { noSel: true })}</section>
+<p class="note">Toca una región para ver su detalle. ${vp === 'all' ? 'Las partes son las de hoy.' : ''}</p></section>`;
+  return `${head}
+<section class="card val-det">${pillarSheet(c, 'valoracion', { noSel: true, noHist: true })}</section>
+${sel === 'global' ? regs : `${assetsCard(c)}<section class="card val-hist">${valHist(c, vOf(c, 'valoracion'))}</section>${regs}`}
 ${lpCard(c)}`;
 }
