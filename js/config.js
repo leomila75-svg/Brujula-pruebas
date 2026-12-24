@@ -2,7 +2,7 @@
 // Fuentes: fred (FRED, cierres diarios), fh (Finnhub, cotización en vivo de ETF de EE.UU.),
 // td (Twelve Data: cotización en vivo de divisas/cripto e historia diaria de ETF), trm (datos.gov.co).
 
-export const VERSION = '5.3.0-p20';
+export const VERSION = '5.3.0-p21';
 
 // Datos de Valoración (P/U adelantado, bonos 10A y monedas por región) que arma cada día un proceso automático
 // en GitHub (repositorio público leomila75-svg/brujula-datos). No usa claves ni créditos de Netlify.
@@ -18,6 +18,8 @@ export const ALR_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-
 export const MH_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/mercado_hoy.json';
 export const UT_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/utilidades.json';
 export const UTE_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/utilidades_empresas.json';
+// Fichas técnicas mensuales de Pensiones Voluntarias Porvenir (las sube Claude cada mes; públicas).
+export const PVF_URL = 'https://raw.githubusercontent.com/leomila75-svg/brujula-datos/main/datos/fichas_pv.json';
 // Clave pública VAPID para las notificaciones (la privada vive solo como secreto de GitHub).
 export const VAPID_PUBLIC = 'BDnOO9AqOrMvqvTlw6DPlPw3OgjzMKmul6lleDdeUK44VLKQYknuZEyD82bPhgVwVMbdKSW-BuJguyLXZ5t227Q';
 

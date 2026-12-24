@@ -8,7 +8,9 @@
 import * as P from './portafolio.js';
 
 const K = P.BLOCKS;
-export const FICHA_FECHA = '2026-10-31';
+// Fecha de las fichas técnicas. v5.3: las fichas se actualizan cada mes desde brujula-datos (datos/fichas_pv.json),
+// sin republicar la app; los valores de abajo son los de respaldo (octubre de 2026).
+export let FICHA_FECHA = '2026-10-31';
 // Tipos de modelo:
 //  v5.3: el TES de referencia de cada producto (tesK) es el de su plazo (1, 5 o 10 años); d se reescala para conservar
 //  la volatilidad calibrada con el TES a 10 años (d × σ TES10 / σ TES del plazo).
@@ -258,9 +260,28 @@ export function xirr(cfs) {
 
 // Productos: valores de unidad, covarianza, rentabilidad esperada y estrés (no dependen del cliente).
 let memoU = { key: '', U: null };
+// Aplica las fichas publicadas en brujula-datos si son más recientes que las incluidas en la app.
+const FICHA_CAMPOS = ['valor', 'part', 'com', 'ext', 'ret', 'vol', 'top'];
+export function applyFichas(F) {
+  if (!F || !F.fecha || !F.productos || F.fecha <= FICHA_FECHA) return false;
+  let n = 0;
+  for (const p of PV) {
+    const x = F.productos[p.id];
+    if (!x || !x.ret) continue;
+    for (const k of FICHA_CAMPOS) if (x[k] != null) p.ficha[k] = x[k];
+    if (p.compSrc && /ficha técnica/.test(p.compSrc) && x.cats) { p.cats = x.cats; }
+    n++;
+  }
+  if (!n) return false;
+  FICHA_FECHA = F.fecha;
+  memoU = { key: '', U: null };
+  memoC.clear();
+  return true;
+}
 function productsModel(D) {
   const RT = D.ret;
-  const key = `${RT.fin}|${RT.n}|${D.val && D.val.generado}`;
+  if (D.pvf) applyFichas(D.pvf);
+  const key = `${RT.fin}|${RT.n}|${D.val && D.val.generado}|${FICHA_FECHA}`;
   if (memoU.key === key) return memoU.U;
   const i1 = RT.n - 1, i0 = Math.max(1, firstIdx(RT, '2020-10-01'));
   const U = PV.map((p) => {
@@ -307,7 +328,7 @@ export function pvModel(D, cli) {
   const RT = D.ret;
   if (!RT || !cli) return null;
   const B = productsModel(D);
-  const key = `${B.fin}|${B.RT.n}|${cli.id}|${JSON.stringify(cli.snapshot || cli.mov)}|${JSON.stringify(cli.resumen || cli.mensual || null)}`;
+  const key = `${FICHA_FECHA}|${B.fin}|${B.RT.n}|${cli.id}|${JSON.stringify(cli.snapshot || cli.mov)}|${JSON.stringify(cli.resumen || cli.mensual || null)}`;
   if (memoC.has(key)) return memoC.get(key);
   const { i0, i1, U } = B;
   let M;
