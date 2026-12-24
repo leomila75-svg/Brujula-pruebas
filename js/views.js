@@ -1062,12 +1062,14 @@ export function welcomeSheet(c, returning = false) {
   const step = (n, t, body) => `<li class="wl-s"><span class="wl-n">${n}</span><span class="wl-b"><b>${t}</b>${body}</span></li>`;
   const news = returning ? `<h3 class="lec-h">Novedades de la versión 5.3</h3><ul class="wl-new">
 <li><b>Estado del mercado</b> arriba en Inicio: la Brújula con Tendencia, Valoración, Riesgo y VIX, y <b>un solo horizonte</b> (Día, Semana, Mes, YTD o Desde) para toda la app.</li>
-<li><b>Latam y Asia sin China</b> como regiones nuevas: mapa, Brújula, Valoración, Riesgo, El mercado hoy y calendario.</li>
+<li><b>Mapa de regiones</b> arriba en Inicio, Mercados, Riesgo y Valoración: eliges la región una vez y toda la app la sigue. <b>Latam y Asia sin China</b> son regiones nuevas.</li>
+<li><b>Valoración</b> con los activos de cada región: sectores y mayores empresas con P/U, prima frente al índice, crecimiento esperado y PEG.</li>
+<li><b>Mis PV</b>: simula cambios en todo tu PV o en un aporte, mira si tu mezcla se vuelve <b>más o menos eficiente</b> frente a la frontera, y elige el supuesto de rentabilidad (Valoración, Histórico o los tuyos).</li>
 <li><b>Curva de TES</b> a 1, 5 y 10 años, con pendiente e inflación implícita (Mercados › Tasas).</li>
 <li><b>Calendario</b> con el dato observado frente al esperado y la sorpresa calificada.</li>
 <li><b>Para vigilar</b>: datos de hoy y mañana, y los viernes, la semana que viene (datos clave, festivos y resultados de empresas).</li>
 <li><b>Portafolio</b>: emergentes en Asia sin China, Latam y otros; TES a 1, 5 y 10 años; y un <b>escenario hipotético</b> (TES, dólar y acciones) en Estrés.</li>
-<li><b>El mercado hoy</b> de arriba hacia abajo: acciones, renta fija y monedas; en Colombia, TES, dólar y acciones.</li></ul>` : '';
+<li><b>El mercado hoy</b> más directo: qué se movió y por qué, con empresas y cifras; cada región habla de lo suyo y Global es un resumen corto.</li></ul>` : '';
   return `<div class="wl"><div class="wl-h">${CMP_REP.replace('rep-cmp', 'wl-cmp')}<div><h2>Bienvenido a Brújula de Mercado</h2><p class="muted">El estado de los mercados globales y de Colombia: riesgo, tendencia y valoración.</p></div></div>
 ${news}<h3 class="lec-h">${returning ? 'Para empezar (por si acaso)' : 'Para empezar'}</h3><ol class="wl-steps">
 ${step(1, 'Instala la app', standalone ? '<small>Listo: ya la abriste desde su ícono.</small>' : '<small>iPhone o iPad: en Safari toca Compartir y luego «Agregar a inicio», y ábrela desde ese ícono. Android: en Chrome, menú ⋮ › «Instalar app».</small>')}
