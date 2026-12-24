@@ -223,9 +223,12 @@ export function simCalc(M, st) {
 // Frontera eficiente de los 10 portafolios (sin cortos, suma 100 %), con la rentabilidad esperada y las covarianzas del
 // modelo de Mis PV. «Eficiencia»: qué parte de la rentabilidad de la frontera con el mismo riesgo logra la mezcla.
 const memoFr = new WeakMap();
+const TEMATICOS = new Set(['tech', 'ia', 'crypto']);
 export function pvFrontier(M) {
   if (memoFr.has(M)) return memoFr.get(M);
-  const cap = PV.map(() => 1), F0 = P.frontier(M.S, M.mu, cap).map((q) => ({ x: q.sd, y: q.mu, w: q.w }));
+  // Topes (decisión de Leonardo, 24-dic): máximo 40 % por portafolio y 20 % en cada temático (Tech+, IA y Crypto),
+  // para que la frontera no salga en soluciones de esquina por los supuestos de rentabilidad.
+  const cap = PV.map((p) => (TEMATICOS.has(p.id) ? 0.2 : 0.4)), F0 = P.frontier(M.S, M.mu, cap).map((q) => ({ x: q.sd, y: q.mu, w: q.w }));
   F0.sort((a, b) => a.x - b.x);
   // Solo la parte eficiente (rentabilidad creciente con el riesgo) y sin puntos repetidos.
   const F = [];
@@ -303,7 +306,7 @@ function simular(c, M, st) {
 <input type="range" class="pv-sl" id="pvs-${i}" data-i="${i}" data-j="${j}" min="0" max="100" step="1" value="${Math.round(R.a[i] * 100)}"></li>`; }).join('');
   const more = PV.map((p, i) => ({ p, i })).filter(({ i }) => !shown.includes(i)).map(({ p, i }) => `<button type="button" class="chip" data-act="pv-add" data-v="${i}">+ ${esc(p.short)}</button>`).join('');
   const n = infoNote('Simular cambios', '<p><b>Todo mi PV:</b> las barras son la composición de todo tu saldo; al moverlas simulas traslados entre portafolios. <b>Un aporte:</b> las barras reparten solo un aporte nuevo; con saldos grandes el cambio es pequeño. En los dos casos ves cómo cambian el nivel de riesgo, la rentabilidad esperada, la volatilidad, la peor caída en estrés, la exposición a acciones y al dólar, y la eficiencia (▲▼: cuánto cambió frente a hoy). Con «+» agregas un portafolio que no tienes. El velocímetro muestra el resultado (triángulo) y la situación de hoy (punto gris). Es una simulación informativa, no una recomendación.</p>');
-  const en = infoNote('Eficiencia', '<p>La frontera eficiente es la mejor rentabilidad esperada que se puede lograr combinando los 10 portafolios para cada nivel de volatilidad (sin posiciones en contra y sumando 100 %). La eficiencia es qué parte de esa rentabilidad logra tu mezcla con su mismo riesgo: 100 % es estar en la frontera. Usa las rentabilidades esperadas y las volatilidades del modelo de Mis PV, sin comisiones ni montos mínimos. Es una referencia matemática, no una recomendación: no considera tus objetivos, tu horizonte ni la liquidez de cada portafolio.</p>');
+  const en = infoNote('Eficiencia', '<p>La frontera eficiente es la mejor rentabilidad esperada que se puede lograr combinando los 10 portafolios para cada nivel de volatilidad (sin posiciones en contra, sumando 100 %, con máximo 40 % por portafolio y 20 % en cada temático: Tech+, IA y Crypto). La eficiencia es qué parte de esa rentabilidad logra tu mezcla con su mismo riesgo: 100 % es estar en la frontera. Rentabilidad esperada de cada portafolio: la de Valoración para cada clase que tiene (acciones: 1 ÷ P/U adelantado + inflación de largo plazo; bonos: tasa de hoy; liquidez: IBR; exterior cubierto: más el diferencial de tasas), ajustada por la diferencia anual entre el portafolio real y su modelo (comisiones y selección, con tope de ±6 puntos). Volatilidades y correlaciones: semanales de 5 años. Sin montos mínimos. Es una referencia matemática, no una recomendación: no considera tus objetivos, tu horizonte ni la liquidez de cada portafolio.</p>');
   const modo = `<div class="seg sm pv-modo" role="group" aria-label="Qué simular"><button type="button" data-act="pv-modo" data-v="pv" aria-pressed="${!apo}">Todo mi PV</button><button type="button" data-act="pv-modo" data-v="apo" aria-pressed="${apo}">Un aporte</button></div>`;
   return `<section class="card pv-sim"><div class="pv-sim-h"><h2>${apo ? '¿Dónde pongo mi próximo aporte?' : '¿Y si cambio mi mezcla?'}${n.btn}</h2>${modo}</div>${n.div}
 <div class="pv-sim-top" id="pv-sim-top">${simTop(M, st)}</div>
