@@ -16,7 +16,7 @@ import { VAPID_PUBLIC } from './config.js';
 import { snapshot, dismissSince } from './visita.js';
 import { viewPortfolio, cumSeries, editSheet, viewsSheet, pfCfg, pfState, frontierData, frontSvg, kpis, kpisAll, moveSlider, drag, riskGaugeHtml, statsTable, statsNote, frontH } from './vista-portafolio.js';
 import * as PF from './portafolio.js';
-import { viewMisPV, viewPvReport, pvState, simTop, effTop, simCalc, effOf, goalTop, goalWhatIf, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide, PERFIL } from './mispv.js';
+import { viewMisPV, viewPvReport, pvState, simTop, effTop, simCalc, effOf, muSheet, histMu, goalTop, goalWhatIf, prodSheet, asesorSheet, asesorText, pvValSeries, money, clientSheet, manualSheet, pvShown, pvModelFor, setHide, PERFIL } from './mispv.js';
 import { quizSheet, taxTop } from './mispv-extra.js';
 import { PV, parseMine } from './mispv-motor.js';
 import { viewTaylor, tmState, tmModel, estTop, tmCumSeries } from './taylor.js';
@@ -362,6 +362,13 @@ document.addEventListener('click', async (e) => {
   else if (act === 'tm-per') { setTm({ per: v }); render(); }
   else if (act === 'tm-mode') { setTm({ mode: v }); render(); }
   else if (act === 'tm-reset') { setTm({ w: null }); tmDraft = v === 'bench' ? [5, 40, 25, 5, 25] : null; if (tmDraft) setTm({ w: tmDraft.map((x) => x / 100) }); tmDraft = null; render(); }
+  else if (act === 'pv-musrc') { setPv({ musrc: v }); pvDraft = null; render(); }
+  else if (act === 'pv-musheet') { openSheet(muSheet(ctx()), null); }
+  else if (act === 'pv-mucopy') {
+    const c = ctx(), st = pvState(c.S), M = pvModelFor(c), M0 = M && (M.muVal || M.mu);
+    const vals = PV.map((p, i) => (v === 'val' && M0 ? Math.round(M0[i] * 1000) / 10 : v === 'hist' ? (histMu(p) ? Math.round(histMu(p).v * 1000) / 10 : null) : null));
+    setPv({ mymu: vals, musrc: v ? 'mio' : st.musrc === 'mio' ? 'val' : st.musrc }); render(); $('#sheet-body').innerHTML = muSheet(ctx());
+  }
   else if (act === 'pv-modo') { setPv({ modo: v, alloc: null }); pvDraft = null; render(); }
   else if (act === 'pv-eff') {
     const c = ctx(), M = pvModelFor(c);
@@ -725,6 +732,11 @@ document.addEventListener('change', (e) => {
   else if (el.id === 'pv-amt') setPv({ amt: +el.value });
   else if (el.classList.contains('pvg')) { setMetas((m) => { m.list[m.sel] = { ...m.list[m.sel], goal: +$('#pvg-goal').value, years: +$('#pvg-years').value, monthly: +$('#pvg-month').value }; return m; }); }
   else if (el.classList.contains('pvt')) setPv({ tx: { ing: +$('#pvt-ing').value, apo: +$('#pvt-apo').value, otr: +$('#pvt-otr').value } });
+  else if (el.classList.contains('pv-mu')) {
+    const vals = PV.map(() => null);
+    document.querySelectorAll('.pv-mu').forEach((x) => { const n = parseFloat(String(x.value).replace(',', '.')); vals[+x.dataset.i] = isFinite(n) && n > -50 && n < 100 ? n : null; });
+    setPv({ mymu: vals, musrc: 'mio' }); render();
+  }
   else if (el.id === 'pvg-src') { setMetas((m) => { m.list[m.sel] = { ...m.list[m.sel], mp: +el.value }; return m; }); render(); }
   else if (el.id === 'pv-file' && el.files && el.files[0] && /\.pdf$/i.test(el.files[0].name || '') || (el.id === 'pv-file' && el.files && el.files[0] && el.files[0].type === 'application/pdf')) {
     // Extracto en PDF: se lee en este teléfono y se abre el formulario con las cifras para revisarlas antes de guardar.

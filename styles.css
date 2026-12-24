@@ -1738,3 +1738,10 @@ button.va-row { cursor: pointer; } button.va-row:active { background: var(--s2);
 .va-bar i { background: var(--vz); } .va-pr { color: var(--vz, var(--t2)); font-weight: 600; }
 .va-zl { margin-top: 6px; }
 @media (min-width: 700px) { .va-h, .va-row { grid-template-columns: minmax(0, 1fr) 56px 120px 48px 52px 40px; } .va-row { font-size: 13.5px; } }
+/* p24: supuesto de rentabilidad esperada en Mis PV */
+.pv-musel { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 8px; }
+.pv-musel .lab { font-size: 12px; color: var(--t2); }
+.pv-musel .link { font-size: 12.5px; }
+.pv-mut td, .pv-mut th { white-space: nowrap; }
+.pv-mut td small { color: var(--t3); font-size: 10px; }
+.pv-mut input { width: 64px; min-height: 32px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg); color: var(--t1); font: inherit; text-align: right; }

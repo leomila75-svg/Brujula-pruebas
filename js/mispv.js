@@ -43,10 +43,34 @@ export function pvState(S) {
   return { cli, metas: list, sel, mp: g.mp != null ? +g.mp : -1, gname: g.n || 'Meta',
     tx: { ing: +tx.ing > 0 ? +tx.ing : 15e6, apo: tx.apo != null ? +tx.apo : 2e6, otr: tx.otr != null ? +tx.otr : 0 }, tab: PV_TABS.some(([v]) => v === st.tab) ? st.tab : 'res', per: PERIODS.some(([v]) => v === st.per) ? st.per : '1A',
     amt: +st.amt > 0 ? +st.amt : 10e6, alloc, add: Array.isArray(st.add) ? st.add.filter((i) => PV[i]) : [], modo: st.modo === 'apo' ? 'apo' : 'pv',
+    musrc: ['val', 'hist', 'mio'].includes(st.musrc) ? st.musrc : 'val', mymu: Array.isArray(st.mymu) && st.mymu.length === PV.length ? st.mymu : PV.map(() => null),
     goal: +g.goal > 0 ? +g.goal : cli.meta.goal, years: +g.years > 0 ? +g.years : cli.meta.years, monthly: g.monthly != null ? +g.monthly : cli.meta.monthly,
     hide: !!st.hide, demo: !!st.demo };
 }
-export const pvModelFor = (c) => pvModel(c.D, currentClient(c.S));
+// Supuesto de rentabilidad esperada (24-dic, pedido de Leonardo): Valoración (el del modelo), Histórico (la rentabilidad
+// anual de la ficha: 5 años, o 3 o 1 si no hay) o Mis supuestos (los escribe el cliente; se guardan solo en su teléfono).
+// Se usa en todo Mis PV: Resumen, Simular, eficiencia y Metas. Si a un portafolio le falta el dato, usa el de Valoración.
+export const MU_SRCS = [['val', 'Valoración'], ['hist', 'Histórico'], ['mio', 'Mis supuestos']];
+export function histMu(p) {
+  const r = (p.ficha && p.ficha.ret) || {};
+  const w = ['5A', '3A', '1A'].find((k) => r[k] != null);
+  return w ? { v: r[w] / 100, w } : null;
+}
+const memoMu = new WeakMap();
+export function withMu(M, st) {
+  if (!M || !st || st.musrc === 'val') return M;
+  const mu = M.mu.map((x, i) => {
+    if (st.musrc === 'hist') { const h = histMu(PV[i]); return h ? h.v : x; }
+    const m = st.mymu && st.mymu[i];
+    return m != null && isFinite(m) ? m / 100 : x;
+  });
+  const key = `${st.musrc}|${mu.map((x) => x.toFixed(5)).join(',')}`, o = memoMu.get(M);
+  if (o && o.key === key) return o.M;
+  const M2 = { ...M, mu, muVal: M.mu };
+  memoMu.set(M, { key, M: M2 });
+  return M2;
+}
+export const pvModelFor = (c) => withMu(pvModel(c.D, currentClient(c.S)), pvState(c.S));
 
 const METHOD = `<p><b>Clientes.</b> Laura, Andrés y Camila son clientes de demostración: sus nombres, saldos y movimientos son inventados. «Mi cuenta» usa los saldos que el usuario carga en su propio teléfono; se guardan solo ahí y no se envían a ningún servidor. En la versión integrada, saldos, movimientos, valores de unidad y perfil llegarían de Porvenir con la autorización del cliente; los documentos oficiales (extracto, certificados) seguirían en la plataforma de Porvenir.</p>
 <p><b>Datos de los portafolios.</b> 10 alternativas del Fondo Voluntario de Pensión Porvenir: los 4 diversificados, Preferente Plus, Renta Fija Ecopetrol 2031, Acciones Colombia Pesos, Acciones Tech+, Acciones Inteligencia Artificial y Big Data, y Crypto Porvenir. Rentabilidades, volatilidades, inversión en el exterior, principales inversiones, valor y partícipes: fichas técnicas al 31 de octubre de 2026. Composición de los diversificados: Rendición de Cuentas del primer semestre de 2026.</p>
@@ -69,7 +93,7 @@ function clientBar(st) {
 export function viewMisPV(c) {
   const st = pvState(c.S);
   setHide(st.hide);
-  const M = pvModel(c.D, st.cli);
+  const M = withMu(pvModel(c.D, st.cli), st);
   const n = infoNote('Mis PV', METHOD);
   const head = (sub) => `<div class="pv-h1row"><h1 class="page-h">Mis PV${n.btn}</h1>${moduleSwitch('pv')}</div><p class="pv-sub">${sub}</p>${n.div}`;
   if (!M) {
@@ -290,7 +314,7 @@ ${gx.map((v, k) => `<text x="${sx(v).toFixed(1)}" y="${H - 6}" class="c-xlab" te
     .map((q) => `<li><i class="pv-dot pv-c${q.i}"></i>${esc(PV[q.i].short)} <b>${fmt(q.x * 100, 0)} %</b></li>`).join('');
   return `<div class="pv-efg"><div>${svg}<div class="legend tm-lg2"><span><i class="dot tm-p0"></i>Hoy</span><span><i class="dot tm-p1"></i>Simulado</span><span><i class="dot pv-pf"></i>Eficiente con tu riesgo</span><span><i class="sw1 tm-fl"></i>Frontera</span></div></div><div>
 <p class="pv-ef e-${k}"><b>La mezcla simulada es ${verb}</b> ${riesgo}: logra el ${pct(E1.eff, 0)} de la rentabilidad esperada de la frontera con su mismo riesgo (hoy, el ${pct(E0.eff, 0)})${E1.gap > 0.0005 ? `; le faltan ${fmt(E1.gap * 100, 1)} pp` : ''}.</p>
-<p class="pv-efm"><small>Con ese riesgo (${pct(E1.Xf.vol)}), la frontera combina:</small></p><ul class="pv-efl">${mix}</ul></div></div>`;
+<p class="pv-efm"><small>Con ese riesgo (${pct(E1.Xf.vol)}) y el supuesto «${esc((MU_SRCS.find(([v]) => v === st.musrc) || MU_SRCS[0])[1])}», la frontera combina:</small></p><ul class="pv-efl">${mix}</ul></div></div>`;
 }
 function taxCard(st) {
   const n = infoNote('Beneficio tributario', TAX_NOTE);
@@ -306,7 +330,7 @@ function simular(c, M, st) {
 <input type="range" class="pv-sl" id="pvs-${i}" data-i="${i}" data-j="${j}" min="0" max="100" step="1" value="${Math.round(R.a[i] * 100)}"></li>`; }).join('');
   const more = PV.map((p, i) => ({ p, i })).filter(({ i }) => !shown.includes(i)).map(({ p, i }) => `<button type="button" class="chip" data-act="pv-add" data-v="${i}">+ ${esc(p.short)}</button>`).join('');
   const n = infoNote('Simular cambios', '<p><b>Todo mi PV:</b> las barras son la composición de todo tu saldo; al moverlas simulas traslados entre portafolios. <b>Un aporte:</b> las barras reparten solo un aporte nuevo; con saldos grandes el cambio es pequeño. En los dos casos ves cómo cambian el nivel de riesgo, la rentabilidad esperada, la volatilidad, la peor caída en estrés, la exposición a acciones y al dólar, y la eficiencia (▲▼: cuánto cambió frente a hoy). Con «+» agregas un portafolio que no tienes. El velocímetro muestra el resultado (triángulo) y la situación de hoy (punto gris). Es una simulación informativa, no una recomendación.</p>');
-  const en = infoNote('Eficiencia', '<p>La frontera eficiente es la mejor rentabilidad esperada que se puede lograr combinando los 10 portafolios para cada nivel de volatilidad (sin posiciones en contra, sumando 100 %, con máximo 40 % por portafolio y 20 % en cada temático: Tech+, IA y Crypto). La eficiencia es qué parte de esa rentabilidad logra tu mezcla con su mismo riesgo: 100 % es estar en la frontera. Rentabilidad esperada de cada portafolio: la de Valoración para cada clase que tiene (acciones: 1 ÷ P/U adelantado + inflación de largo plazo; bonos: tasa de hoy; liquidez: IBR; exterior cubierto: más el diferencial de tasas), ajustada por la diferencia anual entre el portafolio real y su modelo (comisiones y selección, con tope de ±6 puntos). Volatilidades y correlaciones: semanales de 5 años. Sin montos mínimos. Es una referencia matemática, no una recomendación: no considera tus objetivos, tu horizonte ni la liquidez de cada portafolio.</p>');
+  const en = infoNote('Eficiencia', '<p>La frontera eficiente es la mejor rentabilidad esperada que se puede lograr combinando los 10 portafolios para cada nivel de volatilidad (sin posiciones en contra, sumando 100 %, con máximo 40 % por portafolio y 20 % en cada temático: Tech+, IA y Crypto). La eficiencia es qué parte de esa rentabilidad logra tu mezcla con su mismo riesgo: 100 % es estar en la frontera. Rentabilidad esperada, con el supuesto que elijas (se usa en todo Mis PV: Resumen, Simular y Metas). <b>Valoración</b>: la de cada clase que tiene el portafolio (acciones: 1 ÷ P/U adelantado + inflación de largo plazo; bonos: tasa de hoy; liquidez: IBR; exterior cubierto: más el diferencial de tasas), ajustada por la diferencia anual entre el portafolio real y su modelo (comisiones y selección, con tope de ±6 puntos). <b>Histórico</b>: la rentabilidad anual de la ficha técnica a 5 años (o a 3 o 1 año si el portafolio es más nuevo; sin historia, la de Valoración). <b>Mis supuestos</b>: los que escribas para cada portafolio, guardados solo en este teléfono. Volatilidades y correlaciones: semanales de 5 años. Sin montos mínimos. Es una referencia matemática, no una recomendación: no considera tus objetivos, tu horizonte ni la liquidez de cada portafolio.</p>');
   const modo = `<div class="seg sm pv-modo" role="group" aria-label="Qué simular"><button type="button" data-act="pv-modo" data-v="pv" aria-pressed="${!apo}">Todo mi PV</button><button type="button" data-act="pv-modo" data-v="apo" aria-pressed="${apo}">Un aporte</button></div>`;
   return `<section class="card pv-sim"><div class="pv-sim-h"><h2>${apo ? '¿Dónde pongo mi próximo aporte?' : '¿Y si cambio mi mezcla?'}${n.btn}</h2>${modo}</div>${n.div}
 <div class="pv-sim-top" id="pv-sim-top">${simTop(M, st)}</div>
@@ -316,8 +340,25 @@ ${apo ? `<div class="pv-amt"><label for="pv-amt">Aporte</label><output id="pv-am
 ${more ? `<p class="pv-oth pv-add"><small>Agregar:</small>${more}</p>` : ''}
 <div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="hoy">Como la mezcla de hoy</button><button type="button" class="btn sm ghost" data-act="pv-mix" data-v="igual">Repartir igual</button></div></section>
 <section class="card pv-eff"><div class="pv-sim-h"><h2>¿Más o menos eficiente?${en.btn}</h2></div>${en.div}
+<div class="pv-musel"><span class="lab">Rentabilidad esperada</span><div class="seg sm" role="group" aria-label="Supuesto de rentabilidad esperada">${MU_SRCS.map(([v, t]) => `<button type="button" data-act="pv-musrc" data-v="${v}" aria-pressed="${st.musrc === v}">${t}</button>`).join('')}</div>
+<button type="button" class="link" data-act="pv-musheet">${st.musrc === 'mio' ? 'Editar mis supuestos' : 'Ver los supuestos'}</button></div>
 <div id="pv-eff-top">${effTop(M, st)}</div>
 <div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-eff">Probar la mezcla eficiente con este riesgo</button></div></section>${taxCard(st)}`;
+}
+
+// Hoja de supuestos: Valoración, Histórico y los del cliente, lado a lado; editar uno activa «Mis supuestos».
+export function muSheet(c) {
+  const st = pvState(c.S), M0 = pvModel(c.D, st.cli);
+  if (!M0) return '<p class="muted">Cargando…</p>';
+  const rows = PV.map((p, i) => {
+    const h = histMu(p), m = st.mymu[i];
+    return `<tr><th scope="row"><i class="pv-dot pv-c${i}"></i>${esc(p.short)}</th><td>${pct(M0.mu[i])}</td><td>${h ? `${pct(h.v)}<small> ${h.w}</small>` : '—'}</td>
+<td><input type="number" inputmode="decimal" step="0.1" class="pv-mu" data-i="${i}" placeholder="${fmt(M0.mu[i] * 100, 1)}" value="${m != null && isFinite(m) ? m : ''}" aria-label="Mi supuesto para ${esc(p.short)} (% anual)"></td></tr>`;
+  }).join('');
+  return `<h2>Rentabilidad esperada</h2><p class="note">% efectivo anual. Escribe tu supuesto en la última columna (vacío = el de Valoración). Se guarda solo en este teléfono y activa «Mis supuestos».</p>
+<table class="pf-t pv-mut"><thead><tr><th></th><th>Valoración</th><th>Histórico</th><th>Mío</th></tr></thead><tbody>${rows}</tbody></table>
+<div class="btn-row"><button type="button" class="btn sm ghost" data-act="pv-mucopy" data-v="val">Copiar Valoración</button><button type="button" class="btn sm ghost" data-act="pv-mucopy" data-v="hist">Copiar Histórico</button><button type="button" class="btn sm ghost" data-act="pv-mucopy" data-v="">Borrar</button></div>
+<p class="note">Histórico: ficha técnica al ${esc(fmtD(FICHA_FECHA))} (5 años, o 3 o 1 si el portafolio es más nuevo). Es una referencia, no una promesa de rentabilidad.</p>`;
 }
 
 // ---------------------------------------------------------------- Metas
@@ -451,7 +492,7 @@ export function pvValSeries(c) {
 export function viewPvReport(c, CMP) {
   const st = pvState(c.S);
   setHide(st.hide);
-  const M = pvModel(c.D, st.cli);
+  const M = withMu(pvModel(c.D, st.cli), st);
   if (!M) return '<p class="muted">Cargando…</p>';
   const X = mixStats(M, M.share), A = align(X.step, st.cli.perfil);
   const R = M.resumen, net = M.snapshot ? (R ? R.aportes + R.retiros : null) : M.net[M.net.length - 1];
