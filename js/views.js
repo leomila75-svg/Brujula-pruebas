@@ -175,8 +175,11 @@ function scopeChips(c) {
   return `<div class="mapsel" role="group" aria-label="Región">${svg}${lab}</div>`;
 }
 // v5.3 (pedido de Leonardo, 23-dic): el mapa es el selector de región estándar, arriba en Inicio, Mercados y Riesgo.
+// Al bajar en la pantalla, una píldora fija bajo el encabezado recuerda la región y, al tocarla, sube al mapa.
+const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11A6.5 6.5 0 0 1 18.5 10c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
 export function regionBar(c) {
-  return `<div class="regbar" aria-label="Región elegida: ${esc(scopeName(c.ui.scope))}">${scopeChips(c)}</div>`;
+  return `<div class="regbar" aria-label="Región elegida: ${esc(scopeName(c.ui.scope))}">${scopeChips(c)}</div>
+<button type="button" class="regpin" data-act="regpin" aria-hidden="true" tabindex="-1" aria-label="Región: ${esc(scopeName(c.ui.scope))}. Toca para cambiarla">${PIN_SVG}<b>${esc(scopeName(c.ui.scope))}</b><small>Cambiar</small></button>`;
 }
 // Activos de cada región en Mercados › Activos (Global = todos).
 const REG_IDS = {

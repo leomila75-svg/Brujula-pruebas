@@ -1685,3 +1685,17 @@ html.no-anim .splash { display: none; }
 .regbar { margin: 0 0 10px; }
 .regbar .mapsel { margin: 0; }
 @media (min-width: 700px) { .regbar .mapsel { max-width: 640px; margin: 0 auto; } }
+
+/* v5.3: píldora fija de la región (al bajar, recuerda la región y sube al mapa) */
+.regpin { position: fixed; z-index: 19; left: 50%; top: calc(var(--sat) + 66px); transform: translate(-50%, -8px); opacity: 0; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(16, 27, 46, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: var(--t1); font: 13px var(--f-ui);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35); transition: opacity .2s ease, transform .2s ease; }
+.regpin.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.regpin svg { width: 15px; height: 15px; fill: none; stroke: var(--brass); stroke-width: 2; }
+.regpin b { font-weight: 600; }
+.regpin small { color: var(--t3); font-size: 11.5px; border-left: 1px solid var(--line); padding-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .regpin { transition: none; } }
+/* Utilidades: fila de la región elegida */
+.ur-sel .ur { background: rgba(217, 181, 108, .08); border-radius: 10px; padding-left: 8px; padding-right: 8px; }
+.ur-tu { font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--brass); margin-left: 6px; letter-spacing: .02em; text-transform: uppercase; }

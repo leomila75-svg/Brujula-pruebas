@@ -137,9 +137,24 @@ function doRender() {
   // Audio de El mercado hoy: se descarga en segundo plano en el inicio para que «Escuchar» suene al instante.
   if (r === 'inicio' && S.vozia !== 0) { try { const L = c.L; if (L.ai && L.ai.audio) prefetchAudio(L.ai.audio.url); } catch (e) { /* sin audio */ } }
   if (!sheet.hidden && sheetKind) refreshSheet(c);
+  pinRegion();
   setStatus();
   sweep();
   enter();
+}
+// v5.3: píldora de región (aparece cuando el mapa sale de la pantalla).
+let pinObs = null;
+function pinRegion() {
+  if (pinObs) { pinObs.disconnect(); pinObs = null; }
+  const bar = view.querySelector('.regbar'), pin = view.querySelector('.regpin');
+  if (!bar || !pin || !('IntersectionObserver' in window)) return;
+  pinObs = new IntersectionObserver(([e]) => {
+    const on = !e.isIntersecting && e.boundingClientRect.top < 0;
+    pin.classList.toggle('on', on);
+    pin.setAttribute('aria-hidden', String(!on));
+    pin.tabIndex = on ? 0 : -1;
+  }, { rootMargin: '-64px 0px 0px 0px' });
+  pinObs.observe(bar);
 }
 function refreshSettingsStatus() {
   // Actualiza solo los textos de estado de las conexiones.
@@ -289,6 +304,7 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const act = b.dataset.act, v = b.dataset.v;
   if (act === 'scope') { settings.set({ scope: v }); render(); }
+  else if (act === 'regpin') { const bar = view.querySelector('.regbar'); if (bar) window.scrollTo({ top: Math.max(0, bar.getBoundingClientRect().top + window.scrollY - 70), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   else if (act === 'hz') { settings.set({ hz: v }); render(); }
   else if (act === 'cls') { settings.set({ cls: v }); render(); }
   else if (act === 'lp') { settings.set({ lp: v }); render(); }

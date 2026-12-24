@@ -179,7 +179,9 @@ function epsCard(S) {
 <p class="note">Suma de lo que los analistas esperan que ganen las empresas del índice en los próximos 12 meses (precio ÷ P/U esperado, FactSet), semanal. Si sube, las expectativas mejoran.</p></section>`;
 }
 // Por región: esperado hace 12 meses frente a observado (mancuerna), esperado para los próximos 12 meses y revisión.
-function regionsCard(R) {
+// v5.3: la fila de la región elegida en el mapa se resalta (Latam y Asia sin China caen en Emergentes).
+const UT_SC = { us: 'us', eu: 'eu', cn: 'cn', em: 'em', latam: 'em', asia: 'em', colombia: 'colombia' };
+function regionsCard(R, scope) {
   const xs = REG.map((k) => [k, R[k]]).filter(([, x]) => x);
   if (!xs.length) return '';
   const vals = xs.flatMap(([, x]) => [x.esp_hace12, x.crec_obs]).filter(ok);
@@ -192,8 +194,9 @@ function regionsCard(R) {
       : '<span class="db-t na"></span>';
     const lab = `${SHORT[k]}: esperado hace 12 meses ${pc(x.esp_hace12)}, observado ${pc(x.crec_obs)}, esperado próximos 12 meses ${pc(x.crec_esp)}, revisión 3 meses ${pc(x.rev3m)}`;
     const r3 = ok(x.rev3m) ? `<span class="${x.rev3m > 0.2 ? 'up' : x.rev3m < -0.2 ? 'dn' : ''}">${x.rev3m > 0.2 ? '▲' : x.rev3m < -0.2 ? '▼' : '•'} ${fmtSigned(x.rev3m, 1)} % en 3 meses</span>` : '';
-    return `<li><button type="button" class="ur" data-act="ut-reg" data-v="${k}" aria-label="${esc(lab)}">
-<span class="ur-top"><b>${esc(SHORT[k])}</b><span class="ur-f"><small>Próx. 12 m</small><b>${pc(x.crec_esp)}</b></span></span>${db}
+    const sel = UT_SC[scope] === k;
+    return `<li${sel ? ' class="ur-sel"' : ''}><button type="button" class="ur" data-act="ut-reg" data-v="${k}" aria-label="${esc(lab)}${sel ? ', tu región' : ''}">
+<span class="ur-top"><b>${esc(SHORT[k])}${sel ? '<em class="ur-tu">Tu región</em>' : ''}</b><span class="ur-f"><small>Próx. 12 m</small><b>${pc(x.crec_esp)}</b></span></span>${db}
 <span class="ur-sub"><span>${has ? `${pc(x.esp_hace12)} → <b class="${d >= 0 ? 'up' : 'dn'}">${pc(x.crec_obs)}</b>` : 'Falta la historia de 12 meses'}</span>${r3}</span></button></li>`;
   }).join('');
   const f = xs.map(([, x]) => x.fecha).filter(Boolean).sort().pop();
@@ -347,6 +350,6 @@ export function viewUtilidades(c, head) {
     return `${top}<section class="card"><p class="muted">${st && st.state === 'error' ? `No se pudieron cargar los datos de utilidades: ${esc(st.msg)}` : 'Cargando los datos de utilidades…'}</p></section>`;
   }
   const S = U.sp500 || {};
-  return `${top}${seasonCard(S)}${regionsCard(U.regiones || {})}${historyCard(S.trimestres)}${epsCard(S)}
+  return `${top}${seasonCard(S)}${regionsCard(U.regiones || {}, c.ui.scope)}${historyCard(S.trimestres)}${epsCard(S)}
 <p class="foot">Fuentes: FactSet (Earnings Insight), MSCI (fichas de los índices) y Yahoo Finance (empresas). Se actualizan cada mañana y los viernes en la tarde. Uso personal.</p>`;
 }
